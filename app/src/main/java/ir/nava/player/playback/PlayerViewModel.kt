@@ -133,6 +133,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun currentPosition(): Long = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
 
+    /** Index of the item currently loaded in the queue, or -1. */
+    fun currentIndex(): Int = controller?.currentMediaItemIndex ?: -1
+
     // ---------- queue ----------
 
     fun playTracks(tracks: List<AudioTrack>, startIndex: Int) {

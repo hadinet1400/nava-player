@@ -83,6 +83,7 @@ import ir.nava.player.playback.PlayerViewModel
 import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.components.AlbumArt
 import ir.nava.player.ui.components.EqualizerPanel
+import ir.nava.player.ui.components.PlayerOptionsSheet
 import ir.nava.player.ui.components.rememberPlaybackPosition
 import ir.nava.player.ui.theme.NavaColors
 import ir.nava.player.util.formatDuration
@@ -562,28 +563,32 @@ fun PlayerScreen(
     }
 
     if (showMore) {
-        ModalBottomSheet(
-            onDismissRequest = { showMore = false },
-            sheetState = rememberModalBottomSheetState(),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        ) {
-            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
-                Text("گزینه‌های بیشتر", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(12.dp))
-                MoreRow(Icons.Filled.Edit, "ویرایش آهنگ") {
-                    showMore = false
-                    currentTrack?.let { onOpenEditor(it) }
-                }
-                MoreRow(Icons.Filled.Tune, "اکولایزر") {
-                    showMore = false
-                    showEq = true
-                }
-                MoreRow(Icons.Filled.QueueMusic, "صف پخش") {
-                    showMore = false
-                    showQueue = true
-                }
+        PlayerOptionsSheet(
+            track = currentTrack,
+            player = player,
+            library = library,
+            onDismiss = { showMore = false },
+            onOpenEditor = { track ->
+                showMore = false
+                onOpenEditor(track)
+            },
+            onOpenSpeed = {
+                showMore = false
+                showSpeed = true
+            },
+            onOpenSleep = {
+                showMore = false
+                showSleep = true
+            },
+            onOpenEq = {
+                showMore = false
+                showEq = true
+            },
+            onOpenQueue = {
+                showMore = false
+                showQueue = true
             }
-        }
+        )
     }
 }
 
@@ -626,25 +631,5 @@ private fun PlayerChip(
                 fontWeight = FontWeight.Medium
             )
         }
-    }
-}
-
-@Composable
-private fun MoreRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { onClick() }
-            .padding(vertical = 12.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(imageVector = icon, contentDescription = null)
-        Spacer(Modifier.width(14.dp))
-        Text(text = label, style = MaterialTheme.typography.bodyLarge)
     }
 }

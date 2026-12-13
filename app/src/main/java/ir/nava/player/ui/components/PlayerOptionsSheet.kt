@@ -1,0 +1,445 @@
+package ir.nava.player.ui.components
+
+import android.app.Activity
+import android.content.ContentValues
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.RemoveCircleOutline
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import ir.nava.player.data.AudioTrack
+import ir.nava.player.playback.PlayerViewModel
+import ir.nava.player.ui.LibraryViewModel
+
+private enum class SheetMode { MENU, PLAYLISTS }
+
+/**
+ * The player's overflow menu: everything MIUI-style players offer —
+ * queue actions, playlists, sleep timer, speed, tag editing and sharing.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PlayerOptionsSheet(
+    track: AudioTrack?,
+    player: PlayerViewModel,
+    library: LibraryViewModel,
+    onDismiss: () -> Unit,
+    onOpenEditor: (AudioTrack) -> Unit,
+    onOpenSpeed: () -> Unit,
+    onOpenSleep: () -> Unit,
+    onOpenEq: () -> Unit,
+    onOpenQueue: () -> Unit
+) {
+    val context = LocalContext.current
+    val resolver = context.contentResolver
+    val favorites by library.favorites.collectAsState()
+    val playlists by library.playlists.collectAsState()
+
+    var mode by remember { mutableStateOf(SheetMode.MENU) }
+    var showEditInfo by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var pendingValues by remember { mutableStateOf<ContentValues?>(null) }
+    var pendingUri by remember { mutableStateOf<Uri?>(null) }
+
+    val writeLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val uri = pendingUri
+            val values = pendingValues
+            if (uri != null && values != null) {
+                runCatching { resolver.update(uri, values, null, null) }
+                    .onSuccess {
+                        message = "اطلاعات آهنگ ذخیره شد."
+                        library.refresh()
+                    }
+                    .onFailure { message = "ذخیره نشد؛ فایل قابل تغییر نیست." }
+            }
+        } else {
+            message = "اجازهٔ تغییر فایل داده نشد."
+        }
+        pendingUri = null
+        pendingValues = null
+    }
+
+    fun saveInfo(values: ContentValues, uri: Uri) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val request = MediaStore.createWriteRequest(resolver, listOf(uri))
+            pendingValues = values
+            pendingUri = uri
+            writeLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+        } else {
+            runCatching { resolver.update(uri, values, null, null) }
+                .onSuccess {
+                    message = "اطلاعات آهنگ ذخیره شد."
+                    library.refresh()
+                }
+                .onFailure { message = "ذخیره نشد؛ فایل قابل تغییر نیست." }
+        }
+    }
+
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 32.dp)
+        ) {
+            if (mode == SheetMode.PLAYLISTS) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "افزودن به فهرست پخش",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "بازگشت",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { mode = SheetMode.MENU }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                if (playlists.isEmpty()) {
+                    Text(
+                        text = "هنوز پلی‌لیستی نساخته‌ای. از صفحهٔ خانه یکی بساز.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                playlists.forEach { playlist ->
+                    val contains = track != null && playlist.trackIds.contains(track.id)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                val current = track ?: return@clickable
+                                if (contains) {
+                                    library.removeFromPlaylist(playlist.name, current.id)
+                                } else {
+                                    library.addToPlaylist(playlist.name, current.id)
+                                }
+                            }
+                            .padding(vertical = 12.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(
+                                    if (contains) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.surfaceContainerHighest
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (contains) Icons.Filled.Check
+                                else Icons.Filled.PlaylistAdd,
+                                contentDescription = null,
+                                tint = if (contains) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = playlist.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "${playlist.trackIds.size} آهنگ",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                if (message != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = message!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                return@Column
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AlbumArt(track?.artworkUri?.toString(), size = 52.dp, corner = 12.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track?.title ?: "در حال پخش",
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = track?.artist ?: "نوا پلیر",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            if (track != null) {
+                OptionRow(Icons.Filled.SkipNext, "پخش بعدی") {
+                    player.playNext(track)
+                    message = "به بعد از آهنگ فعلی اضافه شد."
+                }
+                OptionRow(Icons.Filled.QueueMusic, "افزودن به صف پخش") {
+                    player.addToQueue(track)
+                    message = "به انتهای صف اضافه شد."
+                }
+                OptionRow(Icons.Filled.PlaylistAdd, "افزودن به فهرست پخش") {
+                    mode = SheetMode.PLAYLISTS
+                }
+                OptionRow(
+                    if (favorites.contains(track.id)) Icons.Filled.Favorite
+                    else Icons.Filled.FavoriteBorder,
+                    if (favorites.contains(track.id)) "حذف از علاقه‌مندی‌ها"
+                    else "افزودن به علاقه‌مندی‌ها"
+                ) {
+                    library.toggleFavorite(track.id)
+                }
+            }
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(vertical = 6.dp)
+            )
+
+            OptionRow(Icons.Filled.Schedule, "زمان‌سنج خواب") { onOpenSleep() }
+            OptionRow(Icons.Filled.Speed, "سرعت پخش") { onOpenSpeed() }
+            OptionRow(Icons.Filled.Tune, "اکولایزر") { onOpenEq() }
+
+            if (track != null) {
+                OptionRow(Icons.Filled.Edit, "ویرایش اطلاعات آهنگ") {
+                    showEditInfo = true
+                }
+                OptionRow(Icons.Filled.ContentCut, "برش و ویرایش فایل") {
+                    onOpenEditor(track)
+                }
+                OptionRow(Icons.Filled.Share, "هم‌رسانی") {
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "audio/*"
+                        putExtra(Intent.EXTRA_STREAM, track.uri)
+                        putExtra(Intent.EXTRA_TITLE, track.title)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    runCatching {
+                        context.startActivity(
+                            Intent.createChooser(intent, "هم‌رسانی آهنگ")
+                        )
+                    }
+                }
+            }
+
+            OptionRow(Icons.Filled.QueueMusic, "مشاهدهٔ صف پخش") { onOpenQueue() }
+
+            if (track != null) {
+                OptionRow(Icons.Filled.RemoveCircleOutline, "حذف از نوبت") {
+                    val index = player.currentIndex()
+                    if (index >= 0) player.removeQueueItem(index)
+                    message = "از صف حذف شد."
+                }
+            }
+
+            if (message != null) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = message!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+
+    if (showEditInfo && track != null) {
+        EditInfoDialog(
+            track = track,
+            onDismiss = { showEditInfo = false },
+            onSave = { title, artist, album ->
+                val values = ContentValues().apply {
+                    if (title.isNotBlank()) put(MediaStore.Audio.Media.TITLE, title)
+                    if (artist.isNotBlank()) put(MediaStore.Audio.Media.ARTIST, artist)
+                    if (album.isNotBlank()) put(MediaStore.Audio.Media.ALBUM, album)
+                }
+                if (values.size() > 0) {
+                    saveInfo(values, track.uri)
+                    message = "در حال ذخیره…"
+                }
+                showEditInfo = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun OptionRow(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { onClick() }
+            .padding(vertical = 11.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Start
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
+private fun EditInfoDialog(
+    track: AudioTrack,
+    onDismiss: () -> Unit,
+    onSave: (title: String, artist: String, album: String) -> Unit
+) {
+    var title by remember { mutableStateOf(track.title) }
+    var artist by remember { mutableStateOf(track.artist) }
+    var album by remember { mutableStateOf(track.album) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("ویرایش اطلاعات آهنگ") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("عنوان") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = artist,
+                    onValueChange = { artist = it },
+                    label = { Text("خواننده") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = album,
+                    onValueChange = { album = it },
+                    label = { Text("آلبوم") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "اندروید ۱۱ و بالاتر برای این تغییر یک تأیید از تو می‌گیرد.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(title, artist, album) }) { Text("ذخیره") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("انصراف") }
+        }
+    )
+}
