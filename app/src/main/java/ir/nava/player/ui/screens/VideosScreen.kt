@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import ir.nava.player.data.VideoItem
 import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.components.EmptyState
+import ir.nava.player.ui.components.VideoActionsHost
 import ir.nava.player.ui.components.VideoCard
 
 @Composable
@@ -38,6 +39,7 @@ fun VideosScreen(
 ) {
     val videos by library.videos.collectAsState()
     var folder by remember { mutableStateOf<String?>(null) }
+    var optionsVideo by remember { mutableStateOf<VideoItem?>(null) }
 
     val folders = remember(videos) { listOf("همه") + videos.map { it.folder }.distinct().sorted() }
     val filtered = remember(videos, folder) {
@@ -98,9 +100,22 @@ fun VideosScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 items(filtered, key = { it.id }) { video ->
-                    VideoCard(video = video, onClick = { onOpenVideo(video) })
+                    VideoCard(
+                        video = video,
+                        onClick = { onOpenVideo(video) },
+                        onMore = { optionsVideo = video }
+                    )
                 }
             }
         }
+    }
+
+    optionsVideo?.let { video ->
+        VideoActionsHost(
+            video = video,
+            library = library,
+            onDismiss = { optionsVideo = null },
+            onPlay = onOpenVideo
+        )
     }
 }

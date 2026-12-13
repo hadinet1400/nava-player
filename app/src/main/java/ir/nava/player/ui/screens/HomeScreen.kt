@@ -60,6 +60,7 @@ import ir.nava.player.ui.components.SheetTitle
 import ir.nava.player.ui.components.SectionHeader
 import ir.nava.player.ui.components.TrackActionsHost
 import ir.nava.player.ui.components.TrackRow
+import ir.nava.player.ui.components.VideoActionsHost
 import ir.nava.player.ui.components.VideoCard
 import ir.nava.player.ui.theme.LocalNavaGradient
 import ir.nava.player.ui.theme.NavaColors
@@ -92,6 +93,7 @@ fun HomeScreen(
     var optionsTrack by remember { mutableStateOf<AudioTrack?>(null) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var showPlaylistPicker by remember { mutableStateOf(false) }
+    var optionsVideo by remember { mutableStateOf<VideoItem?>(null) }
     var newPlaylistName by remember { mutableStateOf("") }
 
     LazyColumn(
@@ -312,6 +314,7 @@ fun HomeScreen(
                         VideoCard(
                             video = video,
                             onClick = { onOpenVideo(video) },
+                            onMore = { optionsVideo = video },
                             modifier = Modifier.width(220.dp)
                         )
                     }
@@ -403,6 +406,15 @@ fun HomeScreen(
             onDismiss = { optionsTrack = null },
             onOpenPlayer = onOpenPlayer,
             onOpenEditor = onOpenEditor
+        )
+    }
+
+    optionsVideo?.let { video ->
+        VideoActionsHost(
+            video = video,
+            library = library,
+            onDismiss = { optionsVideo = null },
+            onPlay = onOpenVideo
         )
     }
 

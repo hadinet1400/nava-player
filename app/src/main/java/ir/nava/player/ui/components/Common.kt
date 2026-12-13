@@ -254,7 +254,8 @@ fun TrackRow(
 fun VideoCard(
     video: VideoItem,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onMore: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     Column(
@@ -299,6 +300,26 @@ fun VideoCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White
                 )
+            }
+
+            if (onMore != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .clickable { onMore() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.MoreVert,
+                        contentDescription = "گزینه‌ها",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -471,7 +492,8 @@ fun SheetOptionRow(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    trailing: String? = null
+    trailing: String? = null,
+    danger: Boolean = false
 ) {
     Row(
         modifier = modifier
@@ -489,8 +511,11 @@ fun SheetOptionRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodyLarge,
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-            else MaterialTheme.colorScheme.onSurface,
+            color = when {
+                danger -> MaterialTheme.colorScheme.error
+                selected -> MaterialTheme.colorScheme.onPrimaryContainer
+                else -> MaterialTheme.colorScheme.onSurface
+            },
             modifier = Modifier.weight(1f)
         )
         if (trailing != null) {

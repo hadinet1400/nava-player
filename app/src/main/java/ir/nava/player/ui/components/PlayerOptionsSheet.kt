@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -97,8 +98,18 @@ fun PlayerOptionsSheet(
 
     var mode by remember { mutableStateOf(SheetMode.MENU) }
     var showEditInfo by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var coverVersion by remember { mutableStateOf(0) }
+
+    val deleteMedia = rememberMediaDeleter { removed ->
+        if (removed) {
+            message = "فایل از گوشی حذف شد."
+            library.refresh()
+        } else {
+            message = "حذف انجام نشد."
+        }
+    }
     var pendingValues by remember { mutableStateOf<ContentValues?>(null) }
     var pendingUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -323,17 +334,15 @@ fun PlayerOptionsSheet(
                     onOpenEditor(track)
                 }
                 OptionRow(Icons.Filled.Share, "هم‌رسانی") {
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = "audio/*"
-                        putExtra(Intent.EXTRA_STREAM, track.uri)
-                        putExtra(Intent.EXTRA_TITLE, track.title)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    runCatching {
-                        context.startActivity(
-                            Intent.createChooser(intent, "هم‌رسانی آهنگ")
-                        )
-                    }
+                    shareMedia(
+                        context = context,
+                        uri = track.uri,
+                        mimeType = track.mimeType.ifBlank { "audio/*" },
+                        title = track.title
+                    )
+                }
+                OptionRow(Icons.Filled.Delete, "حذف از گوشی", danger = true) {
+                    confirmDelete = true
                 }
             }
 
@@ -376,12 +385,24 @@ fun PlayerOptionsSheet(
             }
         )
     }
+
+    if (confirmDelete && track != null) {
+        DeleteConfirmDialog(
+            title = track.title,
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                confirmDelete = false
+                deleteMedia(track.uri)
+            }
+        )
+    }
 }
 
 @Composable
 private fun OptionRow(
     icon: ImageVector,
     label: String,
+    danger: Boolean = false,
     onClick: () -> Unit
 ) {
     Row(
@@ -403,7 +424,8 @@ private fun OptionRow(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (danger) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(19.dp)
             )
         }
@@ -411,7 +433,8 @@ private fun OptionRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface
+            color = if (danger) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurface
         )
     }
 }
@@ -464,6 +487,31 @@ private fun EditInfoDialog(
         },
         confirmButton = {
             TextButton(onClick = { onSave(title, artist, album) }) { Text("ذخیره") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("انصراف") }
+        }
+    )
+}
+
+@Composable
+private fun DeleteConfirmDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("حذف از گوشی") },
+        text = {
+            Text(
+                "فایل «$title» از حافظهٔ گوشی حذف می‌شود و قابل بازگشت نیست. مطمئنی؟"
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text("حذف", color = MaterialTheme.colorScheme.error)
+            }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("انصراف") }

@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ExpandMore
@@ -54,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -125,6 +127,24 @@ fun PlayerScreen(
     var showQueue by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
     var showArt by remember { mutableStateOf(false) }
+    var coverMessage by remember { mutableStateOf<String?>(null) }
+
+    val coverPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        val track = currentTrack
+        if (uri != null && track != null) {
+            library.setCustomArtwork(track.id, uri)
+            coverMessage = "کاور تغییر کرد."
+        }
+    }
+
+    LaunchedEffect(coverMessage) {
+        if (coverMessage != null) {
+            kotlinx.coroutines.delay(2_000)
+            coverMessage = null
+        }
+    }
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
 
@@ -210,6 +230,26 @@ fun PlayerScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+                IconButton(
+                    onClick = {
+                        if (currentTrack == null) {
+                            coverMessage = "اول یک آهنگ پخش کن."
+                        } else {
+                            coverPicker.launch(
+                                androidx.activity.result.PickVisualMediaRequest(
+                                    androidx.activity.result.contract.ActivityResultContracts
+                                        .PickVisualMedia.ImageOnly
+                                )
+                            )
+                        }
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Checkroom,
+                        contentDescription = "تغییر کاور",
+                        tint = MaterialTheme.colorScheme.onBackground
+                    )
+                }
                 IconButton(onClick = { showMore = true }) {
                     Icon(
                         imageVector = Icons.Filled.MoreVert,
@@ -257,6 +297,37 @@ fun PlayerScreen(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(12.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .clickable(enabled = currentTrack != null) {
+                                coverPicker.launch(
+                                    androidx.activity.result.PickVisualMediaRequest(
+                                        androidx.activity.result.contract.ActivityResultContracts
+                                            .PickVisualMedia.ImageOnly
+                                    )
+                                )
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Checkroom,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "افزودن کاور",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White
+                        )
+                    }
                 }
             }
 
@@ -446,6 +517,25 @@ fun PlayerScreen(
             }
 
             Spacer(Modifier.weight(0.7f))
+        }
+    }
+
+    if (coverMessage != null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = 120.dp),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Text(
+                text = coverMessage!!,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.7f))
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            )
         }
     }
 

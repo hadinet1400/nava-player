@@ -21,6 +21,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.QueueMusic
@@ -67,6 +69,16 @@ fun TrackActionsHost(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showCreateDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var deleteMessage by remember { mutableStateOf<String?>(null) }
+
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val deleteMedia = rememberMediaDeleter { removed ->
+        deleteMessage = if (removed) "فایل از گوشی حذف شد." else "حذف انجام نشد."
+        if (removed) {
+            library.refresh()
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -124,6 +136,18 @@ fun TrackActionsHost(
             ActionRow(Icons.Filled.Edit, "ویرایش آهنگ") {
                 onDismiss()
                 onOpenEditor(track)
+            }
+            ActionRow(Icons.Filled.Share, "هم‌رسانی") {
+                shareMedia(
+                    context = context,
+                    uri = track.uri,
+                    mimeType = track.mimeType.ifBlank { "audio/*" },
+                    title = track.title
+                )
+                onDismiss()
+            }
+            ActionRow(Icons.Filled.Delete, "حذف از گوشی", danger = true) {
+                confirmDelete = true
             }
 
             Spacer(Modifier.height(8.dp))
@@ -189,6 +213,15 @@ fun TrackActionsHost(
                 newPlaylistName = ""
                 showCreateDialog = true
             }
+
+            if (deleteMessage != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = deleteMessage!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
         }
     }
 
@@ -221,10 +254,39 @@ fun TrackActionsHost(
             }
         )
     }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("حذف از گوشی") },
+            text = {
+                Text(
+                    "فایل «${track.title}» از حافظهٔ گوشی حذف می‌شود و قابل بازگشت نیست. " +
+                        "مطمئنی؟"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    deleteMedia(track.uri)
+                }) {
+                    Text("حذف", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("انصراف") }
+            }
+        )
+    }
 }
 
 @Composable
-private fun ActionRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun ActionRow(
+    icon: ImageVector,
+    label: String,
+    danger: Boolean = false,
+    onClick: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -237,10 +299,16 @@ private fun ActionRow(icon: ImageVector, label: String, onClick: () -> Unit) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
+            tint = if (danger) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.size(22.dp)
         )
         Spacer(Modifier.width(14.dp))
-        Text(text = label, style = MaterialTheme.typography.bodyLarge)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (danger) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurface
+        )
     }
 }
