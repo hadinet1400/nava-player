@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.nava.player.R
 import ir.nava.player.ui.theme.LocalNavaGradient
+import ir.nava.player.ui.theme.LocalOnNavaGradient
 
 /**
  * Top app bar shared by every tab: logo, the app name in a bold display
@@ -105,7 +106,7 @@ fun NavaTopBar(
                 Icon(
                     imageVector = Icons.Filled.PlayArrow,
                     contentDescription = "پخش",
-                    tint = Color.White,
+                    tint = LocalOnNavaGradient.current,
                     modifier = Modifier.size(24.dp)
                 )
             }

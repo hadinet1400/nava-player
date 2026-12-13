@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -102,6 +103,16 @@ val LocalNavaAccent = staticCompositionLocalOf { NavaAccents.first() }
 val LocalNavaGradient = staticCompositionLocalOf {
     Brush.linearGradient(listOf(NavaAccents.first().primary, NavaAccents.first().secondary))
 }
+
+/**
+ * Text and icon colour for anything drawn on [LocalNavaGradient]. White only
+ * works on saturated, dark accents; on the pale accents used in dark mode it
+ * has to flip to near-black.
+ */
+val LocalOnNavaGradient = staticCompositionLocalOf { Color.White }
+
+fun onGradientColor(accent: Color): Color =
+    if (accent.luminance() > 0.30f) Color(0xFF0B0F14) else Color.White
 
 /** Kept for callers that do not read the composition local. */
 val NavaAurora: Brush
@@ -204,15 +215,17 @@ fun NavaTheme(
         else -> isSystemInDarkTheme()
     }
     val accent = accentById(accentId)
+    val gradientStart = if (dark) accent.darkPrimary else accent.primary
     val gradient = Brush.linearGradient(
         listOf(
-            if (dark) accent.darkPrimary else accent.primary,
+            gradientStart,
             if (dark) accent.darkSecondary else accent.secondary
         )
     )
     CompositionLocalProvider(
         LocalNavaAccent provides accent,
-        LocalNavaGradient provides gradient
+        LocalNavaGradient provides gradient,
+        LocalOnNavaGradient provides onGradientColor(gradientStart)
     ) {
         MaterialTheme(
             colorScheme = if (dark) darkScheme(accent) else lightScheme(accent),

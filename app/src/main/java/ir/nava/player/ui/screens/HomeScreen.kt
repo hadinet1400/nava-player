@@ -63,6 +63,7 @@ import ir.nava.player.ui.components.TrackRow
 import ir.nava.player.ui.components.VideoActionsHost
 import ir.nava.player.ui.components.VideoCard
 import ir.nava.player.ui.theme.LocalNavaGradient
+import ir.nava.player.ui.theme.LocalOnNavaGradient
 import ir.nava.player.ui.theme.NavaColors
 
 @Composable
@@ -139,13 +140,13 @@ fun HomeScreen(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(Color.White.copy(alpha = 0.2f)),
+                                .background(LocalOnNavaGradient.current.copy(alpha = 0.18f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Shuffle,
                                 contentDescription = null,
-                                tint = Color.White
+                                tint = LocalOnNavaGradient.current
                             )
                         }
                         Spacer(Modifier.width(14.dp))
@@ -153,19 +154,19 @@ fun HomeScreen(
                             Text(
                                 text = "پخش تصادفی کتابخانه",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = Color.White,
+                                color = LocalOnNavaGradient.current,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = "${tracks.size} آهنگ · همین حالا شروع کن",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.85f)
+                                color = LocalOnNavaGradient.current.copy(alpha = 0.78f)
                             )
                         }
                         Icon(
                             imageVector = Icons.Filled.PlayArrow,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = LocalOnNavaGradient.current,
                             modifier = Modifier.size(28.dp)
                         )
                     }

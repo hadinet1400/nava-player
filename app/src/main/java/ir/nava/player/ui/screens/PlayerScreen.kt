@@ -101,6 +101,7 @@ import ir.nava.player.ui.components.SheetOptionRow
 import ir.nava.player.ui.components.SheetTitle
 import ir.nava.player.ui.components.rememberPlaybackPosition
 import ir.nava.player.ui.theme.LocalNavaGradient
+import ir.nava.player.ui.theme.LocalOnNavaGradient
 import ir.nava.player.ui.theme.PlayerSkin
 import ir.nava.player.ui.theme.PlayerStyle
 import ir.nava.player.ui.theme.layoutFor
@@ -386,7 +387,7 @@ fun PlayerScreen(
                         imageVector = if (state.isPlaying) Icons.Filled.Pause
                         else Icons.Filled.PlayArrow,
                         contentDescription = if (state.isPlaying) "توقف" else "پخش",
-                        tint = Color.White,
+                        tint = LocalOnNavaGradient.current,
                         modifier = Modifier.size(38.dp)
                     )
                 }

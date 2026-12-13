@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import ir.nava.player.ui.components.PlayerCoverArt
 import ir.nava.player.ui.theme.PlayerSkin
 import ir.nava.player.ui.theme.PlayerStyle
+import ir.nava.player.ui.theme.onGradientColor
 import ir.nava.player.ui.theme.skinFor
 
 /**
@@ -286,7 +287,7 @@ private fun StylePage(style: PlayerStyle, accent: Color, active: Boolean) {
                     Icon(
                         imageVector = Icons.Filled.Pause,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = onGradientColor(accent),
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -318,7 +319,7 @@ private fun StylePage(style: PlayerStyle, accent: Color, active: Boolean) {
                 Icon(
                     imageVector = Icons.Filled.Check,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = onGradientColor(accent),
                     modifier = Modifier.size(16.dp)
                 )
             }

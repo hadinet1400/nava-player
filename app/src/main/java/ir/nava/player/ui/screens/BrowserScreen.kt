@@ -56,6 +56,7 @@ import ir.nava.player.data.LinkEntry
 import ir.nava.player.playback.PlayerViewModel
 import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.theme.LocalNavaGradient
+import ir.nava.player.ui.theme.LocalOnNavaGradient
 import ir.nava.player.ui.theme.NavaColors
 import ir.nava.player.ui.video.VideoPlayerActivity
 
@@ -224,13 +225,13 @@ fun BrowserScreen(
                             Icon(
                                 imageVector = Icons.Filled.PlayArrow,
                                 contentDescription = null,
-                                tint = Color.White
+                                tint = LocalOnNavaGradient.current
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = if (kind == LinkEntry.KIND_AUDIO) "پخش صدا" else "پخش ویدیو",
                                 style = MaterialTheme.typography.titleSmall,
-                                color = Color.White,
+                                color = LocalOnNavaGradient.current,
                                 fontWeight = FontWeight.Bold
                             )
                         }
