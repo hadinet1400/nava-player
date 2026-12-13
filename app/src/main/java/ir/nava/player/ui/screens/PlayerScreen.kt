@@ -87,6 +87,7 @@ import ir.nava.player.playback.PlayerViewModel
 import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.components.AlbumArt
 import ir.nava.player.ui.components.EqualizerPanel
+import ir.nava.player.ui.components.PlayerCoverArt
 import ir.nava.player.ui.components.PlayerOptionsSheet
 import ir.nava.player.ui.components.SheetOptionRow
 import ir.nava.player.ui.components.SheetTitle
@@ -116,7 +117,6 @@ fun PlayerScreen(
     val styleId by library.playerStyle.collectAsState()
     val style = PlayerStyle.fromId(styleId)
     val layout = layoutFor(style)
-    val coverShape = if (layout.circularCover) CircleShape else RoundedCornerShape(layout.coverCorner)
     val currentId = state.mediaId?.toLongOrNull()
     val allTracks by library.tracks.collectAsState()
     val currentTrack = remember(allTracks, currentId) {
@@ -246,41 +246,19 @@ fun PlayerScreen(
 
             Spacer(Modifier.weight(1f))
 
-            Box(
+            PlayerCoverArt(
+                style = style,
+                artworkUri = state.artworkUri,
+                accent = MaterialTheme.colorScheme.primary,
+                corner = layout.coverCorner,
                 modifier = Modifier
                     .fillMaxWidth(layout.coverWidthFraction)
                     .aspectRatio(1f)
                     .align(Alignment.CenterHorizontally)
-                    .shadow(28.dp, coverShape)
-                    .clip(coverShape)
-                    .background(
-                        Brush.linearGradient(
-                            listOf(Color(0xFF2A2140), Color(0xFF123240))
-                        )
-                    )
                     .clickable(enabled = !state.artworkUri.isNullOrBlank()) {
                         showArt = true
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.MusicNote,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.3f),
-                    modifier = Modifier.size(72.dp)
-                )
-                if (!state.artworkUri.isNullOrBlank()) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(state.artworkUri)
-                            .crossfade(true)
-                            .build(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
+                    }
+            )
 
             Spacer(Modifier.height(30.dp))
 

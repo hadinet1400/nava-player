@@ -1,6 +1,5 @@
 package ir.nava.player.ui.screens
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,19 +12,20 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
@@ -33,23 +33,22 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import ir.nava.player.ui.theme.NavaColors
+import ir.nava.player.ui.components.PlayerCoverArt
 import ir.nava.player.ui.theme.PlayerStyle
 import ir.nava.player.ui.theme.backdropFor
 
 /**
- * "Player styles" gallery: every skin is drawn as a small live preview so
- * the user can see what the player will look like before choosing.
+ * Full-screen style gallery: one large live preview per page, its name
+ * underneath and an Apply button, matching how MIUI-style players present
+ * themes. Applying a style closes the gallery and restyles the player.
  */
 @Composable
 fun PlayerStylesScreen(
@@ -58,13 +57,21 @@ fun PlayerStylesScreen(
     onSelect: (Int) -> Unit,
     onBack: () -> Unit
 ) {
-    val background = MaterialTheme.colorScheme.background
+    val styles = remember { PlayerStyle.entries }
+    val startIndex = styles.indexOfFirst { it.id == currentStyleId }.coerceAtLeast(0)
+    val pagerState = rememberPagerState(initialPage = startIndex) { styles.size }
+    val page = styles[pagerState.currentPage]
+    val alreadyActive = page.id == currentStyleId
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 8.dp, end = 20.dp, top = 4.dp, bottom = 4.dp),
+                .padding(start = 8.dp, end = 20.dp, top = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
@@ -81,162 +88,189 @@ fun PlayerStylesScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "یکی را انتخاب کن؛ ظاهر پلیر همان لحظه عوض می‌شود.",
+                    text = "برای دیدن بقیه، کنار بکش",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp
-            ),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+        HorizontalPager(
+            state = pagerState,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 48.dp),
+            pageSpacing = 16.dp,
+            modifier = Modifier.weight(1f)
+        ) { index ->
+            StylePage(
+                style = styles[index],
+                accent = accent,
+                active = styles[index].id == currentStyleId
+            )
+        }
+
+        // Page dots
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            items(PlayerStyle.entries) { style ->
-                StylePreviewCard(
-                    style = style,
-                    selected = style.id == currentStyleId,
-                    accent = accent,
-                    background = background,
-                    onSelect = { onSelect(style.id) }
+            styles.forEachIndexed { index, _ ->
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 3.dp)
+                        .size(if (index == pagerState.currentPage) 9.dp else 7.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (index == pagerState.currentPage) accent
+                            else MaterialTheme.colorScheme.outlineVariant
+                        )
                 )
             }
         }
-    }
-}
 
-@Composable
-private fun StylePreviewCard(
-    style: PlayerStyle,
-    selected: Boolean,
-    accent: Color,
-    background: Color,
-    onSelect: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(18.dp))
-            .clickable { onSelect() },
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+        Text(
+            text = page.label,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 4.dp),
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = page.description,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 32.dp, vertical = 2.dp),
+            textAlign = TextAlign.Center
+        )
+
+        Spacer(Modifier.height(14.dp))
+
+        // Apply button, like the reference design
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.62f)
-                .clip(RoundedCornerShape(18.dp))
-                .border(
-                    width = if (selected) 2.5.dp else 1.dp,
-                    color = if (selected) accent else MaterialTheme.colorScheme.outlineVariant,
-                    shape = RoundedCornerShape(18.dp)
+                .padding(horizontal = 32.dp)
+                .height(54.dp)
+                .clip(RoundedCornerShape(50))
+                .background(
+                    if (alreadyActive) MaterialTheme.colorScheme.surfaceContainerHighest
+                    else MaterialTheme.colorScheme.onBackground
                 )
+                .clickable { onSelect(page.id) },
+            contentAlignment = Alignment.Center
         ) {
-            StylePreview(style = style, accent = accent, background = background)
-
-            if (selected) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(accent),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Check,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-            }
+            Text(
+                text = if (alreadyActive) "همین سبک فعال است" else "اعمال",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = if (alreadyActive) MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.background
+            )
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = style.label,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = if (selected) accent else MaterialTheme.colorScheme.onBackground
-        )
-        Text(
-            text = style.description,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
+
+        Spacer(Modifier.height(18.dp))
     }
 }
 
-/** Draws a miniature player for the given skin. */
 @Composable
-private fun StylePreview(style: PlayerStyle, accent: Color, background: Color) {
+private fun StylePage(style: PlayerStyle, accent: Color, active: Boolean) {
+    val background = MaterialTheme.colorScheme.background
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .clip(RoundedCornerShape(26.dp))
             .background(backdropFor(style, accent, background))
+            .border(
+                width = if (active) 2.5.dp else 1.dp,
+                color = if (active) accent else Color.White.copy(alpha = 0.10f),
+                shape = RoundedCornerShape(26.dp)
+            )
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(horizontal = 20.dp, vertical = 20.dp)
         ) {
-            Spacer(Modifier.height(6.dp))
-
-            when (style) {
-                PlayerStyle.GLOW -> GlowCover(accent)
-                PlayerStyle.VINYL -> VinylCover(accent)
-                PlayerStyle.CASSETTE -> CassetteCover(accent)
-                PlayerStyle.COMPACT -> CompactCover(accent)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                PlayerCoverArt(
+                    style = style,
+                    artworkUri = null,
+                    accent = accent,
+                    modifier = Modifier.fillMaxSize(0.94f),
+                    corner = 24.dp
+                )
             }
 
             Spacer(Modifier.weight(1f))
 
-            Text(
-                text = "Enjoy Music",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 1
-            )
-            Text(
-                text = "Every melody is a story",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.6f),
-                maxLines = 1
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Enjoy Music",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Every melody is a story",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.6f)
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Filled.FavoriteBorder,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(14.dp))
 
-            // Tiny progress line
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(2.dp)
+                        .height(3.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.25f))
+                        .background(Color.White.copy(alpha = 0.22f))
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.35f)
-                            .height(2.dp)
+                            .fillMaxWidth(0.38f)
+                            .height(3.dp)
                             .clip(RoundedCornerShape(50))
                             .background(accent)
                     )
                 }
             }
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "00:56",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.6f)
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "03:30",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.6f)
+                )
+            }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -244,14 +278,20 @@ private fun StylePreview(style: PlayerStyle, accent: Color, background: Color) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
+                    imageVector = Icons.Filled.Repeat,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.8f),
+                    modifier = Modifier.size(20.dp)
+                )
+                Icon(
                     imageVector = Icons.Filled.SkipPrevious,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(14.dp)
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
                 )
                 Box(
                     modifier = Modifier
-                        .size(26.dp)
+                        .size(46.dp)
                         .clip(CircleShape)
                         .background(accent),
                     contentAlignment = Alignment.Center
@@ -260,189 +300,41 @@ private fun StylePreview(style: PlayerStyle, accent: Color, background: Color) {
                         imageVector = Icons.Filled.Pause,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
                 Icon(
                     imageVector = Icons.Filled.SkipNext,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(14.dp)
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
+                Icon(
+                    imageVector = Icons.Filled.QueueMusic,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.8f),
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
-    }
-}
 
-@Composable
-private fun CoverPlaceholder(
-    modifier: Modifier,
-    shape: RoundedCornerShape,
-    brush: Brush
-) {
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(brush),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = Icons.Filled.MusicNote,
-            contentDescription = null,
-            tint = Color.White.copy(alpha = 0.55f),
-            modifier = Modifier.size(34.dp)
-        )
-    }
-}
-
-@Composable
-private fun GlowCover(accent: Color) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth(0.82f)
-            .aspectRatio(1f)
-            .shadow(18.dp, RoundedCornerShape(16.dp))
-    ) {
-        CoverPlaceholder(
-            modifier = Modifier.fillMaxSize(),
-            shape = RoundedCornerShape(16.dp),
-            brush = Brush.linearGradient(
-                listOf(accent, accent.copy(alpha = 0.55f), Color(0xFF2F6FED))
-            )
-        )
-    }
-}
-
-@Composable
-private fun VinylCover(accent: Color) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth(0.86f)
-            .aspectRatio(1f),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = Offset(size.width / 2, size.height / 2)
-            val maxRadius = size.minDimension / 2
-            drawCircle(Color(0xFF16181D), maxRadius, center)
-            var radius = maxRadius
-            while (radius > maxRadius * 0.42f) {
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.06f),
-                    radius = radius,
-                    center = center,
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(1f)
-                )
-                radius -= 3.dp.toPx()
-            }
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(accent, accent.copy(alpha = 0.6f)),
-                    center = center,
-                    radius = maxRadius * 0.4f
-                ),
-                radius = maxRadius * 0.38f,
-                center = center
-            )
-            drawCircle(Color(0xFF0C0D10), maxRadius * 0.05f, center)
-        }
-    }
-}
-
-@Composable
-private fun CassetteCover(accent: Color) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth(0.9f)
-            .aspectRatio(1.45f)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF23262C))
-            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(10.dp)),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (active) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.7f)
-                    .height(34.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                accent.copy(alpha = 0.15f),
-                                accent.copy(alpha = 0.75f),
-                                accent.copy(alpha = 0.15f)
-                            )
-                        )
-                    ),
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp)
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(accent),
                 contentAlignment = Alignment.Center
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(0.6f),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    repeat(2) {
-                        Box(
-                            modifier = Modifier
-                                .size(12.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF0E1013))
-                        )
-                    }
-                }
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp)
+                )
             }
-            Spacer(Modifier.height(8.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.55f)
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(Color(0xFF15171B))
-            )
-        }
-    }
-}
-
-@Composable
-private fun CompactCover(accent: Color) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth(0.82f)
-            .aspectRatio(1f),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = Offset(size.width / 2, size.height / 2)
-            val radius = size.minDimension / 2
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(accent.copy(alpha = 0.55f), Color.Transparent),
-                    center = center,
-                    radius = radius
-                ),
-                radius = radius,
-                center = center
-            )
-            drawCircle(
-                color = Color(0xFF1A1C22),
-                radius = radius * 0.62f,
-                center = center
-            )
-            drawCircle(
-                color = accent.copy(alpha = 0.85f),
-                radius = radius * 0.62f,
-                center = center,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx())
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(accent, Color(0xFF2A1A33)),
-                    center = center,
-                    radius = radius * 0.42f
-                ),
-                radius = radius * 0.4f,
-                center = center
-            )
         }
     }
 }
