@@ -16,14 +16,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -46,6 +49,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -56,12 +61,14 @@ import ir.nava.player.data.LibraryStore
 import ir.nava.player.security.AppLock
 import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.components.EqualizerPanel
+import ir.nava.player.ui.theme.NavaAccents
 import ir.nava.player.ui.theme.NavaColors
 
 @Composable
-fun SettingsScreen(library: LibraryViewModel) {
+fun SettingsScreen(library: LibraryViewModel, onOpenPrivacy: () -> Unit = {}) {
     val context = LocalContext.current
     val themeMode by library.themeMode.collectAsState()
+    val accentId by library.accentId.collectAsState()
     val tracks by library.tracks.collectAsState()
     val videos by library.videos.collectAsState()
     val loading by library.loading.collectAsState()
@@ -115,6 +122,47 @@ fun SettingsScreen(library: LibraryViewModel) {
                     library.setTheme(LibraryStore.THEME_LIGHT)
                 }
             }
+
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "رنگ برنامه",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                NavaAccents.forEach { accent ->
+                    val selected = accent.id == accentId
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(accent.primary, accent.secondary)
+                                )
+                            )
+                            .clickable { library.setAccent(accent.id) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = accent.name,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = NavaAccents.firstOrNull { it.id == accentId }?.name ?: "",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         Spacer(Modifier.height(14.dp))
@@ -239,6 +287,15 @@ fun SettingsScreen(library: LibraryViewModel) {
                 text = "رمز فقط به‌صورت هش‌شده روی همین گوشی ذخیره می‌شود و جایی ارسال نمی‌شود.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(vertical = 8.dp)
+            )
+            ActionRow(
+                icon = Icons.Filled.PrivacyTip,
+                label = "سیاست حریم خصوصی",
+                onClick = onOpenPrivacy
             )
         }
 

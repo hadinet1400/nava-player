@@ -59,7 +59,7 @@ import ir.nava.player.ui.components.SectionHeader
 import ir.nava.player.ui.components.TrackActionsHost
 import ir.nava.player.ui.components.TrackRow
 import ir.nava.player.ui.components.VideoCard
-import ir.nava.player.ui.theme.NavaAurora
+import ir.nava.player.ui.theme.LocalNavaGradient
 import ir.nava.player.ui.theme.NavaColors
 
 @Composable
@@ -103,7 +103,7 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Image(
-                    painter = painterResource(R.drawable.ic_nava_logo),
+                    painter = painterResource(R.drawable.nava_logo),
                     contentDescription = null,
                     modifier = Modifier.size(48.dp)
                 )
@@ -135,7 +135,7 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 8.dp)
                         .clip(RoundedCornerShape(22.dp))
-                        .background(NavaAurora)
+                        .background(LocalNavaGradient.current)
                         .clickable {
                             player.setShuffle(true)
                             player.playTracks(tracks.shuffled(), 0)

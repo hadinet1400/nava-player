@@ -25,19 +25,19 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+      - name: Build signed release APK
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Name the APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/nava-player.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/nava-player.apk
           ls -lh dist
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: nava-player-debug
+          name: nava-player-release
           path: dist/nava-player.apk
           if-no-files-found: error
 
@@ -48,13 +48,13 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: نوا پلیر · Nava Player — آخرین بیلد
+          name: نوا پلیر · Nava Player — آخرین نسخه
           body: |
-            نسخهٔ نصب‌شدنی نوا پلیر.
+            نسخهٔ نصب‌شدنی و امضاشدهٔ نوا پلیر.
 
             دانلود مستقیم: https://github.com/hadinet1400/nava-player/releases/download/latest/nava-player.apk
 
-            برای نصب، اجازهٔ «نصب از منابع ناشناس» را برای مرورگر یا فایل‌منیجر فعال کن.
+            همهٔ نسخه‌ها با یک کلید ثابت امضا می‌شوند، پس نسخهٔ جدید روی نسخهٔ قبلی نصب می‌شود و اطلاعات برنامه حفظ می‌ماند.
           files: dist/nava-player.apk
           make_latest: true
           overwrite_files: true

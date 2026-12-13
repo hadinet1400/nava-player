@@ -1,7 +1,10 @@
 package ir.nava.player.playback
 
 import android.content.Context
+import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
+import android.media.audiofx.LoudnessEnhancer
+import android.media.audiofx.Virtualizer
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -22,11 +25,20 @@ object EqualizerController {
         val presetNames: List<String> = emptyList(),
         val bands: List<Band> = emptyList(),
         val minLevel: Short = -1500,
-        val maxLevel: Short = 1500
+        val maxLevel: Short = 1500,
+        val bassStrength: Short = 0,
+        val virtualizerStrength: Short = 0,
+        val loudnessGainMb: Int = 0,
+        val bassSupported: Boolean = false,
+        val virtualizerSupported: Boolean = false,
+        val loudnessSupported: Boolean = false
     )
 
     private var store: LibraryStore? = null
     private var equalizer: Equalizer? = null
+    private var bassBoost: BassBoost? = null
+    private var virtualizer: Virtualizer? = null
+    private var loudness: LoudnessEnhancer? = null
     private var player: ExoPlayer? = null
     private var analyticsListener: AnalyticsListener? = null
 
@@ -68,6 +80,9 @@ object EqualizerController {
             equalizer = eq
             applyStored(eq)
         }
+        runCatching { bassBoost = BassBoost(0, sessionId).also { applyBass(it) } }
+        runCatching { virtualizer = Virtualizer(0, sessionId).also { applyVirtualizer(it) } }
+        runCatching { loudness = LoudnessEnhancer(sessionId).also { applyLoudness(it) } }
     }
 
     private fun applyStored(eq: Equalizer) {
@@ -93,9 +108,72 @@ object EqualizerController {
         }
     }
 
+    private fun applyBass(boost: BassBoost) {
+        val prefs = store ?: return
+        runCatching {
+            boost.enabled = prefs.bassStrength > 0
+            boost.setStrength(prefs.bassStrength)
+        }
+    }
+
+    private fun applyVirtualizer(effect: Virtualizer) {
+        val prefs = store ?: return
+        runCatching {
+            effect.setStrength(prefs.virtualizerStrength)
+            effect.enabled = prefs.virtualizerStrength > 0
+        }
+    }
+
+    private fun applyLoudness(enhancer: LoudnessEnhancer) {
+        val prefs = store ?: return
+        runCatching {
+            enhancer.setTargetGain(prefs.loudnessGainMb)
+            enhancer.enabled = prefs.loudnessGainMb > 0
+        }
+    }
+
+    fun setBassStrength(value: Short) {
+        store?.bassStrength = value
+        bassBoost?.let { applyBass(it) }
+    }
+
+    fun setVirtualizerStrength(value: Short) {
+        store?.virtualizerStrength = value
+        virtualizer?.let { applyVirtualizer(it) }
+    }
+
+    fun setLoudnessGain(gainMb: Int) {
+        store?.loudnessGainMb = gainMb
+        loudness?.let { applyLoudness(it) }
+    }
+
+    /** Puts the equalizer and every extra effect back to neutral. */
+    fun resetAll() {
+        val prefs = store
+        runCatching {
+            equalizer?.let { eq ->
+                eq.enabled = false
+                for (i in 0 until eq.numberOfBands.toInt()) {
+                    eq.setBandLevel(i.toShort(), 0)
+                }
+            }
+        }
+        prefs?.equalizerBands = ""
+        prefs?.equalizerPreset = -1
+        setBassStrength(0)
+        setVirtualizerStrength(0)
+        setLoudnessGain(0)
+    }
+
     private fun release() {
         runCatching { equalizer?.release() }
+        runCatching { bassBoost?.release() }
+        runCatching { virtualizer?.release() }
+        runCatching { loudness?.release() }
         equalizer = null
+        bassBoost = null
+        virtualizer = null
+        loudness = null
     }
 
     fun setEnabled(enabled: Boolean) {
@@ -138,7 +216,10 @@ object EqualizerController {
         if (eq == null) {
             return EqState(
                 available = false,
-                enabled = prefs?.equalizerEnabled ?: false
+                enabled = prefs?.equalizerEnabled ?: false,
+                bassStrength = prefs?.bassStrength ?: 0,
+                virtualizerStrength = prefs?.virtualizerStrength ?: 0,
+                loudnessGainMb = prefs?.loudnessGainMb ?: 0
             )
         }
         return runCatching {
@@ -161,7 +242,13 @@ object EqualizerController {
                 presetNames = presets,
                 bands = bands,
                 minLevel = range[0],
-                maxLevel = range[1]
+                maxLevel = range[1],
+                bassStrength = prefs?.bassStrength ?: 0,
+                virtualizerStrength = prefs?.virtualizerStrength ?: 0,
+                loudnessGainMb = prefs?.loudnessGainMb ?: 0,
+                bassSupported = bassBoost != null,
+                virtualizerSupported = virtualizer != null,
+                loudnessSupported = loudness != null
             )
         }.getOrElse { EqState(available = false, enabled = prefs?.equalizerEnabled ?: false) }
     }

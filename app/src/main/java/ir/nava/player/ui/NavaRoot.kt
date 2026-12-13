@@ -63,6 +63,7 @@ import ir.nava.player.ui.screens.BrowserScreen
 import ir.nava.player.ui.screens.HomeScreen
 import ir.nava.player.ui.screens.PlayerScreen
 import ir.nava.player.ui.screens.PlaylistScreen
+import ir.nava.player.ui.screens.PrivacyPolicyScreen
 import ir.nava.player.ui.screens.SettingsScreen
 import ir.nava.player.ui.screens.SongsScreen
 import ir.nava.player.ui.screens.VideosScreen
@@ -229,7 +230,14 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
             }
 
             composable("settings") {
-                SettingsScreen(library = library)
+                SettingsScreen(
+                    library = library,
+                    onOpenPrivacy = { navController.navigate("privacy") }
+                )
+            }
+
+            composable("privacy") {
+                PrivacyPolicyScreen(onBack = { navController.popBackStack() })
             }
 
             composable("playlist/{name}") { entry ->

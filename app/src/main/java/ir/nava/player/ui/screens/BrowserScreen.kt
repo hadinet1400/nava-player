@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import ir.nava.player.data.LinkEntry
 import ir.nava.player.playback.PlayerViewModel
 import ir.nava.player.ui.LibraryViewModel
+import ir.nava.player.ui.theme.LocalNavaGradient
 import ir.nava.player.ui.theme.NavaColors
 import ir.nava.player.ui.video.VideoPlayerActivity
 
@@ -207,9 +208,7 @@ fun BrowserScreen(
                                         )
                                     )
                                 } else {
-                                    Brush.linearGradient(
-                                        listOf(NavaColors.Teal, NavaColors.Blue)
-                                    )
+                                    LocalNavaGradient.current
                                 }
                             )
                             .clickable(enabled = trimmed.isNotBlank()) {

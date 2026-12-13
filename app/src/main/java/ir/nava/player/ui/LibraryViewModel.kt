@@ -1,6 +1,9 @@
 package ir.nava.player.ui
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ir.nava.player.data.AudioTrack
@@ -12,7 +15,10 @@ import ir.nava.player.data.VideoItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -43,6 +49,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val _themeMode = MutableStateFlow(store.themeMode)
     val themeMode: StateFlow<Int> = _themeMode.asStateFlow()
 
+    private val _accentId = MutableStateFlow(store.accentId)
+    val accentId: StateFlow<String> = _accentId.asStateFlow()
+
     private val _links = MutableStateFlow(store.recentLinks())
     val links: StateFlow<List<LinkEntry>> = _links.asStateFlow()
 
@@ -54,7 +63,11 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         if (_loading.value) return
         viewModelScope.launch {
             _loading.value = true
-            val audio = runCatching { MediaStoreSource.loadAudio(context) }.getOrDefault(emptyList())
+            val audio = runCatching { MediaStoreSource.loadAudio(context) }
+                .getOrDefault(emptyList())
+                .map { track ->
+                    track.copy(customArtwork = store.customArtworkPath(track.id))
+                }
             val video = runCatching { MediaStoreSource.loadVideo(context) }.getOrDefault(emptyList())
             _tracks.value = audio
             _videos.value = video
@@ -121,6 +134,64 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun setTheme(mode: Int) {
         store.themeMode = mode
         _themeMode.value = mode
+    }
+
+    fun setAccent(id: String) {
+        store.accentId = id
+        _accentId.value = id
+    }
+
+    /**
+     * Copies the picked image into app storage, shrinks it to a sane size and
+     * makes it the track's cover.
+     */
+    fun setCustomArtwork(trackId: Long, source: Uri) {
+        viewModelScope.launch {
+            val path = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = File(context.filesDir, "covers").apply { mkdirs() }
+                    val target = File(dir, "cover_$trackId.jpg")
+                    val bitmap = context.contentResolver.openInputStream(source)?.use { input ->
+                        BitmapFactory.decodeStream(input)
+                    } ?: return@runCatching null
+                    val scaled = scaleDown(bitmap, 800)
+                    target.outputStream().use { out ->
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                    }
+                    if (scaled !== bitmap) bitmap.recycle()
+                    scaled.recycle()
+                    target.absolutePath
+                }.getOrNull()
+            }
+            if (path != null) {
+                store.setCustomArtworkPath(trackId, path)
+                _tracks.value = _tracks.value.map {
+                    if (it.id == trackId) it.copy(customArtwork = path) else it
+                }
+            }
+        }
+    }
+
+    fun clearCustomArtwork(trackId: Long) {
+        store.customArtworkPath(trackId)?.let { old ->
+            runCatching { File(old).delete() }
+        }
+        store.setCustomArtworkPath(trackId, null)
+        _tracks.value = _tracks.value.map {
+            if (it.id == trackId) it.copy(customArtwork = null) else it
+        }
+    }
+
+    private fun scaleDown(bitmap: Bitmap, maxSide: Int): Bitmap {
+        val longest = maxOf(bitmap.width, bitmap.height)
+        if (longest <= maxSide) return bitmap
+        val ratio = maxSide.toFloat() / longest
+        return Bitmap.createScaledBitmap(
+            bitmap,
+            (bitmap.width * ratio).toInt().coerceAtLeast(1),
+            (bitmap.height * ratio).toInt().coerceAtLeast(1),
+            true
+        )
     }
 
     fun trackById(id: Long): AudioTrack? = _tracks.value.firstOrNull { it.id == id }

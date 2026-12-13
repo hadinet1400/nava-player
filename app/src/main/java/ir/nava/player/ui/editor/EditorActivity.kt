@@ -120,7 +120,10 @@ class EditorActivity : ComponentActivity() {
         exo.prepare()
 
         setContent {
-            NavaTheme(themeMode = ir.nava.player.data.LibraryStore(this).themeMode) {
+            NavaTheme(
+                themeMode = ir.nava.player.data.LibraryStore(this).themeMode,
+                accentId = ir.nava.player.data.LibraryStore(this).accentId
+            ) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     EditorScreen(
                         title = trackTitle,

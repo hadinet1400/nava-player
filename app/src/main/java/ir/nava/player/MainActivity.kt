@@ -41,6 +41,7 @@ class MainActivity : FragmentActivity() {
             val library: LibraryViewModel = viewModel()
             val player: PlayerViewModel = viewModel()
             val themeMode by library.themeMode.collectAsState()
+            val accentId by library.accentId.collectAsState()
             val dark = when (themeMode) {
                 LibraryStore.THEME_DARK -> true
                 LibraryStore.THEME_LIGHT -> false
@@ -49,7 +50,7 @@ class MainActivity : FragmentActivity() {
             LaunchedEffect(dark) {
                 applySystemBars(isDark = dark)
             }
-            NavaTheme(themeMode = themeMode) {
+            NavaTheme(themeMode = themeMode, accentId = accentId) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     if (locked.value) {
                         AppLockScreen(

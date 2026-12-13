@@ -1,0 +1,209 @@
+package ir.nava.player.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import ir.nava.player.BuildConfig
+import ir.nava.player.ui.theme.NavaColors
+
+private data class PolicySection(val title: String, val body: String)
+
+private val sections = listOf(
+    PolicySection(
+        "۱. اطلاعاتی که جمع‌آوری می‌کنیم",
+        "نوا پلیر هیچ اطلاعاتی از شما جمع‌آوری نمی‌کند. برنامه حساب کاربری ندارد، " +
+            "هیچ آمار استفاده، شناسهٔ تبلیغاتی، مکان یا دفترچه تلفن را نمی‌خواند و " +
+            "هیچ داده‌ای را به سرور ما یا شخص ثالث ارسال نمی‌کند."
+    ),
+    PolicySection(
+        "۲. فایل‌های شما",
+        "آهنگ‌ها و ویدیوها فقط از حافظهٔ همین گوشی خوانده می‌شوند. فهرست کتابخانه، " +
+            "پلی‌لیست‌ها، علاقه‌مندی‌ها، تاریخچهٔ پخش و موقعیت ادامهٔ پخش فقط داخل خود " +
+            "برنامه و روی دستگاه شما ذخیره می‌شوند. هیچ فایلی آپلود یا کپی نمی‌شود."
+    ),
+    PolicySection(
+        "۳. دسترسی‌هایی که می‌گیریم",
+        "دسترسی به فایل‌های صوتی و تصویری برای خواندن کتابخانه؛ دسترسی اعلان برای " +
+            "کنترل پخش در پس‌زمینه؛ دسترسی اثر انگشت فقط برای باز کردن قفل برنامه. " +
+            "هیچ‌کدام از این دسترسی‌ها برای جمع‌آوری اطلاعات استفاده نمی‌شود و می‌توانید " +
+            "هر زمان از تنظیمات اندروید آن‌ها را پس بگیرید."
+    ),
+    PolicySection(
+        "۴. اینترنت",
+        "برنامه فقط وقتی از اینترنت استفاده می‌کند که خودتان یک لینک مستقیم صوتی یا " +
+            "ویدیویی را در بخش «مرورگر» وارد کنید یا لینک معرفی برنامه را هم‌رسانی کنید. " +
+            "هیچ درخواست دیگری در پس‌زمینه ارسال نمی‌شود و آدرس لینک‌هایی که وارد می‌کنید " +
+            "نیز فقط روی همان گوشی ذخیره می‌شود."
+    ),
+    PolicySection(
+        "۵. قفل برنامه و رمز",
+        "اگر قفل برنامه را روشن کنید، رمز چهاررقمی فقط به‌صورت هش‌شده (SHA-256 با نمک) " +
+            "روی همین گوشی ذخیره می‌شود. خود رمز ذخیره نمی‌شود و جایی ارسال نمی‌شود. " +
+            "تشخیص اثر انگشت توسط سیستم‌عامل اندروید انجام می‌شود و برنامه به تصویر " +
+            "اثر انگشت دسترسی ندارد."
+    ),
+    PolicySection(
+        "۶. تبلیغات و خرید درون‌برنامه‌ای",
+        "نوا پلیر هیچ تبلیغ، شبکهٔ تبلیغاتی، ابزار ردیابی یا خرید درون‌برنامه‌ای ندارد."
+    ),
+    PolicySection(
+        "۷. کودکان",
+        "برنامه برای همهٔ سنین مناسب است و چون هیچ اطلاعاتی جمع‌آوری نمی‌کند، " +
+            "داده‌ای از کودکان هم ذخیره یا ارسال نمی‌شود."
+    ),
+    PolicySection(
+        "۸. تغییرات این سیاست",
+        "اگر در آینده تغییری در نحوهٔ کار برنامه ایجاد شود، این صفحه به‌روزرسانی " +
+            "می‌شود و نسخهٔ جدید همراه با به‌روزرسانی برنامه منتشر خواهد شد."
+    ),
+    PolicySection(
+        "۹. تماس با ما",
+        "برای هر پرسش یا پیشنهادی می‌توانید از طریق صفحهٔ پروژه در گیت‌هاب " +
+            "(github.com/hadinet1400/nava-player) پیام بگذارید."
+    )
+)
+
+@Composable
+fun PrivacyPolicyScreen(onBack: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 32.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.Filled.ArrowForward,
+                    contentDescription = "بازگشت"
+                )
+            }
+            Text(
+                text = "حریم خصوصی",
+                style = MaterialTheme.typography.titleLarge
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer)
+                .padding(16.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surface),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = "همه‌چیز روی گوشی شما می‌ماند",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        text = "نوا پلیر هیچ داده‌ای جمع‌آوری یا ارسال نمی‌کند.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        sections.forEachIndexed { index, section ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(16.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 4.dp, height = 16.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(NavaColors.Teal)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = section.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = section.body,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (index != sections.lastIndex) Spacer(Modifier.height(12.dp))
+        }
+
+        Spacer(Modifier.height(20.dp))
+        Text(
+            text = "آخرین به‌روزرسانی: آذر ۱۴۰۴ · نسخهٔ ${BuildConfig.VERSION_NAME}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = "نوا پلیر · Nava Player",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}

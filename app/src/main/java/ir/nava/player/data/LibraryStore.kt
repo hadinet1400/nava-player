@@ -188,11 +188,43 @@ class LibraryStore(context: Context) {
         prefs.edit().putString(KEY_LINKS, "[]").apply()
     }
 
+    // ---------- custom artwork ----------
+
+    /** Absolute path of a cover the user picked for this track, if any. */
+    fun customArtworkPath(trackId: Long): String? {
+        val path = prefs.getString("cover_$trackId", null) ?: return null
+        return if (java.io.File(path).exists()) path else null
+    }
+
+    fun setCustomArtworkPath(trackId: Long, path: String?) {
+        if (path == null) {
+            prefs.edit().remove("cover_$trackId").apply()
+        } else {
+            prefs.edit().putString("cover_$trackId", path).apply()
+        }
+    }
+
     // ---------- preferences ----------
 
     var themeMode: Int
         get() = prefs.getInt(KEY_THEME, THEME_SYSTEM)
         set(value) = prefs.edit().putInt(KEY_THEME, value).apply()
+
+    var accentId: String
+        get() = prefs.getString(KEY_ACCENT, "blue").orEmpty().ifBlank { "blue" }
+        set(value) = prefs.edit().putString(KEY_ACCENT, value).apply()
+
+    var bassStrength: Short
+        get() = prefs.getInt(KEY_BASS, 0).toShort()
+        set(value) = prefs.edit().putInt(KEY_BASS, value.toInt()).apply()
+
+    var virtualizerStrength: Short
+        get() = prefs.getInt(KEY_VIRTUALIZER, 0).toShort()
+        set(value) = prefs.edit().putInt(KEY_VIRTUALIZER, value.toInt()).apply()
+
+    var loudnessGainMb: Int
+        get() = prefs.getInt(KEY_LOUDNESS, 0)
+        set(value) = prefs.edit().putInt(KEY_LOUDNESS, value).apply()
 
     var equalizerEnabled: Boolean
         get() = prefs.getBoolean(KEY_EQ_ENABLED, false)
@@ -236,5 +268,9 @@ class LibraryStore(context: Context) {
         private const val KEY_LAST_VIDEO = "last_video"
         private const val KEY_LAST_VIDEO_POS = "last_video_pos"
         private const val KEY_LINKS = "recent_links"
+        private const val KEY_ACCENT = "accent_theme"
+        private const val KEY_BASS = "fx_bass"
+        private const val KEY_VIRTUALIZER = "fx_virtualizer"
+        private const val KEY_LOUDNESS = "fx_loudness"
     }
 }

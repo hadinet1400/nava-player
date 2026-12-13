@@ -2,6 +2,7 @@ package ir.nava.player.ui.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -64,6 +65,20 @@ fun EqualizerPanel(modifier: Modifier = Modifier) {
     var bands by remember { mutableStateOf(snapshot.bands) }
     var presetIndex by remember { mutableStateOf(snapshot.presetIndex) }
     var enabled by remember { mutableStateOf(snapshot.enabled) }
+    var bass by remember { mutableFloatStateOf(snapshot.bassStrength.toFloat()) }
+    var width by remember { mutableFloatStateOf(snapshot.virtualizerStrength.toFloat()) }
+    var loudness by remember { mutableFloatStateOf(snapshot.loudnessGainMb.toFloat()) }
+
+    LaunchedEffect(snapshot) {
+        if (snapshot.available) {
+            bands = snapshot.bands
+            presetIndex = snapshot.presetIndex
+            enabled = snapshot.enabled
+            bass = snapshot.bassStrength.toFloat()
+            width = snapshot.virtualizerStrength.toFloat()
+            loudness = snapshot.loudnessGainMb.toFloat()
+        }
+    }
 
     LaunchedEffect(snapshot.available) {
         if (!snapshot.available) {
@@ -224,6 +239,106 @@ fun EqualizerPanel(modifier: Modifier = Modifier) {
                 )
             }
         }
+
+        Spacer(Modifier.height(18.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "افکت‌های اضافه",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "بازنشانی همه",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable {
+                        EqualizerController.resetAll()
+                        bands = EqualizerController.snapshot().bands
+                        presetIndex = -1
+                        bass = 0f
+                        width = 0f
+                        loudness = 0f
+                    }
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+
+        EffectSlider(
+            label = "بوست بیس",
+            value = bass,
+            max = 1000f,
+            onChange = {
+                bass = it
+                EqualizerController.setBassStrength(it.toInt().toShort())
+            }
+        )
+        EffectSlider(
+            label = "پهنای صدا",
+            value = width,
+            max = 1000f,
+            onChange = {
+                width = it
+                EqualizerController.setVirtualizerStrength(it.toInt().toShort())
+            }
+        )
+        EffectSlider(
+            label = "بلندی صدا",
+            value = loudness,
+            max = 1000f,
+            onChange = {
+                loudness = it
+                EqualizerController.setLoudnessGain(it.toInt())
+            }
+        )
+        Text(
+            text = "این افکت‌ها روی بعضی گوشی‌ها در دسترس نیستند.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun EffectSlider(
+    label: String,
+    value: Float,
+    max: Float,
+    onChange: (Float) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.width(92.dp)
+        )
+        Slider(
+            value = value.coerceIn(0f, max),
+            onValueChange = onChange,
+            valueRange = 0f..max,
+            colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.primary,
+                activeTrackColor = MaterialTheme.colorScheme.primary,
+                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+            ),
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = "${(value / max * 100).toInt()}٪",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(40.dp)
+        )
     }
 }
 

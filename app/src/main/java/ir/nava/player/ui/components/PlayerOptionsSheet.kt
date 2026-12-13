@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -32,6 +33,8 @@ import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.RemoveCircleOutline
@@ -95,8 +98,20 @@ fun PlayerOptionsSheet(
     var mode by remember { mutableStateOf(SheetMode.MENU) }
     var showEditInfo by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var coverVersion by remember { mutableStateOf(0) }
     var pendingValues by remember { mutableStateOf<ContentValues?>(null) }
     var pendingUri by remember { mutableStateOf<Uri?>(null) }
+
+    val coverPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        val current = track ?: return@rememberLauncherForActivityResult
+        if (uri != null) {
+            library.setCustomArtwork(current.id, uri)
+            coverVersion++
+            message = "جلد آلبوم تغییر کرد."
+        }
+    }
 
     val writeLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
@@ -291,6 +306,18 @@ fun PlayerOptionsSheet(
             if (track != null) {
                 OptionRow(Icons.Filled.Edit, "ویرایش اطلاعات آهنگ") {
                     showEditInfo = true
+                }
+                OptionRow(Icons.Filled.Image, "تغییر جلد آلبوم") {
+                    coverPicker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                }
+                if (track.customArtwork != null) {
+                    OptionRow(Icons.Filled.RestartAlt, "بازگرداندن جلد اصلی") {
+                        library.clearCustomArtwork(track.id)
+                        coverVersion++
+                        message = "جلد اصلی برگشت."
+                    }
                 }
                 OptionRow(Icons.Filled.ContentCut, "برش و ویرایش فایل") {
                     onOpenEditor(track)

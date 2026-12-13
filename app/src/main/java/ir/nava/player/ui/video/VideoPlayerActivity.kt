@@ -188,7 +188,10 @@ class VideoPlayerActivity : ComponentActivity() {
         hideSystemBars()
 
         setContent {
-            NavaTheme(themeMode = LibraryStore(this).themeMode) {
+            NavaTheme(
+                themeMode = LibraryStore(this).themeMode,
+                accentId = LibraryStore(this).accentId
+            ) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     VideoPlayerScreen(
                         player = player,

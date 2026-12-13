@@ -87,6 +87,7 @@ import ir.nava.player.ui.components.AlbumArt
 import ir.nava.player.ui.components.EqualizerPanel
 import ir.nava.player.ui.components.PlayerOptionsSheet
 import ir.nava.player.ui.components.rememberPlaybackPosition
+import ir.nava.player.ui.theme.LocalNavaGradient
 import ir.nava.player.ui.theme.NavaColors
 import ir.nava.player.util.formatDuration
 import ir.nava.player.util.formatSpeed
@@ -105,8 +106,9 @@ fun PlayerScreen(
     val favorites by library.favorites.collectAsState()
     val queue by player.queue.collectAsState()
     val currentId = state.mediaId?.toLongOrNull()
-    val currentTrack = remember(currentId, library) {
-        currentId?.let { library.trackById(it) }
+    val allTracks by library.tracks.collectAsState()
+    val currentTrack = remember(allTracks, currentId) {
+        currentId?.let { id -> allTracks.firstOrNull { it.id == id } }
     }
 
     var showSpeed by remember { mutableStateOf(false) }
@@ -343,11 +345,7 @@ fun PlayerScreen(
                     modifier = Modifier
                         .size(76.dp)
                         .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(NavaColors.VioletDeep, NavaColors.Cyan)
-                            )
-                        )
+                        .background(LocalNavaGradient.current)
                         .clickable { player.togglePlayPause() },
                     contentAlignment = Alignment.Center
                 ) {

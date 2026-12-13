@@ -187,7 +187,7 @@ fun AppLockScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Image(
-                    painter = painterResource(R.drawable.ic_nava_logo),
+                    painter = painterResource(R.drawable.nava_logo),
                     contentDescription = null,
                     modifier = Modifier.size(56.dp)
                 )

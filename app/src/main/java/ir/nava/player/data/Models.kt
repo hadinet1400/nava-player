@@ -13,10 +13,13 @@ data class AudioTrack(
     val durationMs: Long,
     val folder: String,
     val dateAdded: Long,
-    val mimeType: String
+    val mimeType: String,
+    /** Path of a cover the user picked, which wins over the album artwork. */
+    val customArtwork: String? = null
 ) {
     val artworkUri: Uri
-        get() = Uri.parse("content://media/external/audio/albumart/$albumId")
+        get() = customArtwork?.let { Uri.parse("file://$it") }
+            ?: Uri.parse("content://media/external/audio/albumart/$albumId")
 }
 
 /** A video found on the device. */
