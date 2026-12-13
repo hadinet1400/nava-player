@@ -484,7 +484,7 @@ fun PlayerScreen(
             Text(
                 text = coverMessage!!,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onInverseSurface,
+                color = MaterialTheme.colorScheme.inverseOnSurface,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .background(MaterialTheme.colorScheme.inverseSurface)
