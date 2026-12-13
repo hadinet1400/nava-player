@@ -40,7 +40,7 @@ data class PlayerLayout(
 
 fun layoutFor(style: PlayerStyle): PlayerLayout = when (style) {
     PlayerStyle.GLOW -> PlayerLayout(
-        coverWidthFraction = 0.76f,
+        coverWidthFraction = 0.82f,
         coverCorner = 26.dp,
         circularCover = false,
         blurBackground = true,
@@ -49,7 +49,7 @@ fun layoutFor(style: PlayerStyle): PlayerLayout = when (style) {
         showCassetteFrame = false
     )
     PlayerStyle.VINYL -> PlayerLayout(
-        coverWidthFraction = 0.72f,
+        coverWidthFraction = 0.84f,
         coverCorner = 50.dp,
         circularCover = true,
         blurBackground = false,
@@ -58,7 +58,7 @@ fun layoutFor(style: PlayerStyle): PlayerLayout = when (style) {
         showCassetteFrame = false
     )
     PlayerStyle.CASSETTE -> PlayerLayout(
-        coverWidthFraction = 0.78f,
+        coverWidthFraction = 0.84f,
         coverCorner = 18.dp,
         circularCover = false,
         blurBackground = false,
@@ -67,7 +67,7 @@ fun layoutFor(style: PlayerStyle): PlayerLayout = when (style) {
         showCassetteFrame = true
     )
     PlayerStyle.COMPACT -> PlayerLayout(
-        coverWidthFraction = 0.66f,
+        coverWidthFraction = 0.72f,
         coverCorner = 50.dp,
         circularCover = true,
         blurBackground = true,
@@ -89,6 +89,8 @@ data class PlayerSkin(
     val mutedColor: Color,
     val chipColor: Color,
     val trackColor: Color,
+    val panelColor: Color,
+    val tileColor: Color,
     val dark: Boolean
 )
 
@@ -121,6 +123,8 @@ private val DarkOn = Color(0xFFF3F6FB)
 private val DarkMuted = Color(0xFFA3ADBC)
 private val DarkChip = Color(0xFF232833)
 private val DarkTrack = Color(0xFF3A4150)
+private val DarkPanel = Color(0xFF151920)
+private val DarkTile = Color(0xFF232A36)
 
 /**
  * Resolves the colours that sit on top of the skin. [onBackground],
@@ -142,6 +146,8 @@ fun skinFor(
         mutedColor = mutedColor,
         chipColor = chipColor,
         trackColor = mutedColor.copy(alpha = 0.28f),
+        panelColor = chipColor,
+        tileColor = background,
         dark = background.luminance() < 0.4f
     )
     PlayerStyle.VINYL -> PlayerSkin(
@@ -151,6 +157,8 @@ fun skinFor(
         mutedColor = DarkMuted,
         chipColor = DarkChip,
         trackColor = DarkTrack,
+        panelColor = DarkPanel,
+        tileColor = DarkTile,
         dark = true
     )
     PlayerStyle.CASSETTE -> PlayerSkin(
@@ -160,6 +168,8 @@ fun skinFor(
         mutedColor = DarkMuted,
         chipColor = DarkChip,
         trackColor = DarkTrack,
+        panelColor = DarkPanel,
+        tileColor = DarkTile,
         dark = true
     )
     PlayerStyle.COMPACT -> PlayerSkin(
@@ -169,6 +179,8 @@ fun skinFor(
         mutedColor = DarkMuted,
         chipColor = DarkChip,
         trackColor = DarkTrack,
+        panelColor = DarkPanel,
+        tileColor = DarkTile,
         dark = true
     )
 }

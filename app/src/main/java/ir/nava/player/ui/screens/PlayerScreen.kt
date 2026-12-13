@@ -6,24 +6,26 @@ import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -36,7 +38,6 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
@@ -53,9 +54,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -64,7 +62,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -75,10 +73,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -146,25 +146,12 @@ fun PlayerScreen(
     var showArt by remember { mutableStateOf(false) }
     var coverMessage by remember { mutableStateOf<String?>(null) }
 
-    val coverPicker = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        val track = currentTrack
-        if (uri != null && track != null) {
-            library.setCustomArtwork(track.id, uri)
-            coverMessage = "کاور تغییر کرد."
-        }
-    }
-
     LaunchedEffect(coverMessage) {
         if (coverMessage != null) {
             kotlinx.coroutines.delay(2_000)
             coverMessage = null
         }
     }
-
-    var dragging by remember { mutableStateOf(false) }
-    var dragValue by remember { mutableFloatStateOf(0f) }
 
     BackHandler(onBack = onBack)
 
@@ -264,23 +251,27 @@ fun PlayerScreen(
                 }
             }
 
-            Spacer(Modifier.weight(1f))
-
-            PlayerCoverArt(
-                style = style,
-                artworkUri = state.artworkUri,
-                accent = MaterialTheme.colorScheme.primary,
-                corner = layout.coverCorner,
+            BoxWithConstraints(
                 modifier = Modifier
-                    .fillMaxWidth(layout.coverWidthFraction)
-                    .aspectRatio(1f)
-                    .align(Alignment.CenterHorizontally)
-                    .clickable(enabled = !state.artworkUri.isNullOrBlank()) {
-                        showArt = true
-                    }
-            )
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                val side = minOf(maxWidth * layout.coverWidthFraction, maxHeight * 0.96f)
+                PlayerCoverArt(
+                    style = style,
+                    artworkUri = state.artworkUri,
+                    accent = MaterialTheme.colorScheme.primary,
+                    corner = layout.coverCorner,
+                    modifier = Modifier
+                        .size(side)
+                        .clickable(enabled = !state.artworkUri.isNullOrBlank()) {
+                            showArt = true
+                        }
+                )
+            }
 
-            Spacer(Modifier.height(30.dp))
+            Spacer(Modifier.height(22.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -315,44 +306,16 @@ fun PlayerScreen(
 
             Spacer(Modifier.height(18.dp))
 
-            val duration = state.durationMs.coerceAtLeast(1L)
-            val shownPosition = if (dragging) dragValue.toLong() else position
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Column {
-                    Slider(
-                        value = shownPosition.toFloat().coerceIn(0f, duration.toFloat()),
-                        onValueChange = {
-                            dragging = true
-                            dragValue = it
-                        },
-                        onValueChangeFinished = {
-                            player.seekTo(dragValue.toLong())
-                            dragging = false
-                        },
-                        valueRange = 0f..duration.toFloat(),
-                        colors = SliderDefaults.colors(
-                            thumbColor = MaterialTheme.colorScheme.primary,
-                            activeTrackColor = MaterialTheme.colorScheme.primary,
-                            inactiveTrackColor = skin.trackColor
-                        )
-                    )
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = formatDuration(shownPosition),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = skin.mutedColor
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            text = formatDuration(state.durationMs),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = skin.mutedColor
-                        )
-                    }
-                }
+                PlayerSeekBar(
+                    positionMs = position,
+                    durationMs = state.durationMs,
+                    skin = skin,
+                    onSeek = { player.seekTo(it) }
+                )
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -378,6 +341,7 @@ fun PlayerScreen(
                 Box(
                     modifier = Modifier
                         .size(76.dp)
+                        .shadow(14.dp, CircleShape)
                         .clip(CircleShape)
                         .background(LocalNavaGradient.current)
                         .clickable { player.togglePlayPause() },
@@ -410,67 +374,68 @@ fun PlayerScreen(
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(18.dp))
 
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(skin.panelColor)
+                    .padding(horizontal = 4.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                item {
-                    PlayerChip(
-                        icon = Icons.Filled.Speed,
-                        label = formatSpeed(state.speed),
-                        active = state.speed != 1f,
-                        skin = skin,
-                        onClick = { showSpeed = true }
-                    )
-                }
-                item {
-                    PlayerChip(
-                        icon = Icons.Filled.Timer,
-                        label = if (sleepRemaining > 0) {
-                            "${sleepRemaining / 60}:${(sleepRemaining % 60).toString().padStart(2, '0')}"
-                        } else {
-                            "تایمر خواب"
-                        },
-                        active = sleepRemaining > 0,
-                        skin = skin,
-                        onClick = { showSleep = true }
-                    )
-                }
-                item {
-                    PlayerChip(
-                        icon = Icons.Filled.Tune,
-                        label = "اکولایزر",
-                        active = false,
-                        skin = skin,
-                        onClick = { showEq = true }
-                    )
-                }
-                item {
-                    PlayerChip(
-                        icon = Icons.Filled.QueueMusic,
-                        label = "صف",
-                        active = false,
-                        skin = skin,
-                        onClick = { showQueue = true }
-                    )
-                }
-                item {
-                    PlayerChip(
-                        icon = Icons.Filled.Edit,
-                        label = "ویرایش",
-                        active = false,
-                        enabled = currentTrack != null,
-                        skin = skin,
-                        onClick = {
-                            currentTrack?.let { onOpenEditor(it) }
-                        }
-                    )
-                }
+                PlayerAction(
+                    icon = Icons.Filled.Speed,
+                    label = "سرعت",
+                    detail = if (state.speed != 1f) formatSpeed(state.speed) else null,
+                    active = state.speed != 1f,
+                    skin = skin,
+                    modifier = Modifier.weight(1f),
+                    onClick = { showSpeed = true }
+                )
+                PlayerAction(
+                    icon = Icons.Filled.Timer,
+                    label = "خواب",
+                    detail = if (sleepRemaining > 0) {
+                        "${sleepRemaining / 60}:${(sleepRemaining % 60).toString().padStart(2, '0')}"
+                    } else null,
+                    active = sleepRemaining > 0,
+                    skin = skin,
+                    modifier = Modifier.weight(1f),
+                    onClick = { showSleep = true }
+                )
+                PlayerAction(
+                    icon = Icons.Filled.Tune,
+                    label = "اکولایزر",
+                    detail = null,
+                    active = false,
+                    skin = skin,
+                    modifier = Modifier.weight(1f),
+                    onClick = { showEq = true }
+                )
+                PlayerAction(
+                    icon = Icons.Filled.QueueMusic,
+                    label = "صف",
+                    detail = if (queue.isNotEmpty()) "${queue.size}" else null,
+                    active = false,
+                    skin = skin,
+                    modifier = Modifier.weight(1f),
+                    onClick = { showQueue = true }
+                )
+                PlayerAction(
+                    icon = Icons.Filled.Edit,
+                    label = "ویرایش",
+                    detail = null,
+                    active = false,
+                    enabled = currentTrack != null,
+                    skin = skin,
+                    modifier = Modifier.weight(1f),
+                    onClick = { currentTrack?.let { onOpenEditor(it) } }
+                )
             }
 
-            Spacer(Modifier.weight(0.7f))
+            Spacer(Modifier.height(10.dp))
         }
     }
 
@@ -750,45 +715,151 @@ private fun Context.findActivity(): Activity? {
     return current as? Activity
 }
 
+/**
+ * Slim, draggable progress bar. The Material slider is too heavy for the
+ * player, so this draws a thin track, a gradient fill and a ringed thumb.
+ */
 @Composable
-private fun PlayerChip(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun PlayerSeekBar(
+    positionMs: Long,
+    durationMs: Long,
+    skin: PlayerSkin,
+    onSeek: (Long) -> Unit
+) {
+    val duration = durationMs.coerceAtLeast(1L)
+    var dragging by remember { mutableStateOf(false) }
+    var dragMs by remember { mutableLongStateOf(0L) }
+    val shown = if (dragging) dragMs else positionMs
+    val fraction = (shown.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+    val thumbSize = 16.dp
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .pointerInput(duration) {
+                    detectTapGestures { offset ->
+                        onSeek((offset.x / size.width * duration.toFloat()).toLong().coerceIn(0L, duration))
+                    }
+                }
+                .pointerInput(duration) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            dragging = true
+                            dragMs = (offset.x / size.width * duration.toFloat()).toLong().coerceIn(0L, duration)
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            dragMs = (change.position.x / size.width * duration.toFloat())
+                                .toLong().coerceIn(0L, duration)
+                        },
+                        onDragEnd = {
+                            onSeek(dragMs)
+                            dragging = false
+                        },
+                        onDragCancel = { dragging = false }
+                    )
+                },
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(skin.trackColor)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(LocalNavaGradient.current)
+            )
+            Box(
+                modifier = Modifier
+                    .offset(x = (maxWidth - thumbSize) * fraction)
+                    .size(thumbSize)
+                    .shadow(4.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+        }
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = formatDuration(shown),
+                style = MaterialTheme.typography.labelSmall,
+                color = skin.mutedColor
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = formatDuration(durationMs),
+                style = MaterialTheme.typography.labelSmall,
+                color = skin.mutedColor
+            )
+        }
+    }
+}
+
+/**
+ * One entry of the player's bottom action bar: a rounded icon tile with the
+ * label underneath, so every option stays readable and fully on screen.
+ */
+@Composable
+private fun PlayerAction(
+    icon: ImageVector,
     label: String,
+    detail: String?,
     active: Boolean,
     skin: PlayerSkin,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val tint = when {
-        !enabled -> skin.mutedColor.copy(alpha = 0.4f)
+        !enabled -> skin.mutedColor.copy(alpha = 0.38f)
         active -> MaterialTheme.colorScheme.primary
-        else -> skin.mutedColor
+        else -> skin.onColor
     }
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-        else skin.chipColor,
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
             .clickable(enabled = enabled) { onClick() }
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                    else skin.tileColor
+                ),
+            contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = null,
+                contentDescription = label,
                 tint = tint,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = tint,
-                fontWeight = FontWeight.Medium
+                modifier = Modifier.size(21.dp)
             )
         }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = tint,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
+        // Always laid out so every tile in the row keeps the same height.
+        Text(
+            text = detail.orEmpty(),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            modifier = Modifier.height(16.dp)
+        )
     }
 }
