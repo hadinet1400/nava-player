@@ -143,29 +143,12 @@ fun PlayerScreen(
     }
 
     LaunchedEffect(coverMessage) {
-        if (showStyles) {
-        ModalBottomSheet(
-            onDismissRequest = { showStyles = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.background
-        ) {
-            PlayerStylesScreen(
-                currentStyleId = styleId,
-                accent = MaterialTheme.colorScheme.primary,
-                onSelect = { id ->
-                    library.setPlayerStyle(id)
-                    showStyles = false
-                },
-                onBack = { showStyles = false }
-            )
-        }
-    }
-
-    if (coverMessage != null) {
+        if (coverMessage != null) {
             kotlinx.coroutines.delay(2_000)
             coverMessage = null
         }
     }
+
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
 
@@ -485,6 +468,24 @@ fun PlayerScreen(
             }
 
             Spacer(Modifier.weight(0.7f))
+        }
+    }
+
+    if (showStyles) {
+        ModalBottomSheet(
+            onDismissRequest = { showStyles = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.background
+        ) {
+            PlayerStylesScreen(
+                currentStyleId = styleId,
+                accent = MaterialTheme.colorScheme.primary,
+                onSelect = { id ->
+                    library.setPlayerStyle(id)
+                    showStyles = false
+                },
+                onBack = { showStyles = false }
+            )
         }
     }
 
