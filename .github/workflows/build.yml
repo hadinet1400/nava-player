@@ -6,9 +6,6 @@ on:
   pull_request:
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -26,28 +23,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build debug APK
-        run: ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK
-        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: nava-player-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-
-      - name: Publish build log on failure
-        if: failure()
-        run: |
-          {
-            echo "=== build failed for ${GITHUB_SHA} ==="
-            grep -nE "^e: |error:|What went wrong|FAILURE:|Caused by:|Execution failed|> Task .* FAILED" build.log | head -500 || true
-            echo "=== tail ==="
-            tail -120 build.log || true
-          } > ci-error.txt
-          git config user.name "nava-ci"
-          git config user.email "ci@nava.local"
-          git checkout -B ci-log
-          git add ci-error.txt
-          git commit -m "CI error log for ${GITHUB_SHA}" || true
-          git push -f origin ci-log
