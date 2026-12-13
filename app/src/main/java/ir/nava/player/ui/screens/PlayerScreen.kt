@@ -1,8 +1,12 @@
 package ir.nava.player.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -73,6 +78,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,9 +86,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.view.WindowCompat
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import ir.nava.player.data.AudioTrack
+import ir.nava.player.data.LibraryStore
 import ir.nava.player.playback.PlayerViewModel
 import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.components.AlbumArt
@@ -93,11 +101,10 @@ import ir.nava.player.ui.components.SheetOptionRow
 import ir.nava.player.ui.components.SheetTitle
 import ir.nava.player.ui.components.rememberPlaybackPosition
 import ir.nava.player.ui.theme.LocalNavaGradient
-import ir.nava.player.ui.screens.PlayerStylesScreen
+import ir.nava.player.ui.theme.PlayerSkin
 import ir.nava.player.ui.theme.PlayerStyle
-import ir.nava.player.ui.theme.backdropFor
 import ir.nava.player.ui.theme.layoutFor
-import ir.nava.player.ui.theme.NavaColors
+import ir.nava.player.ui.theme.skinFor
 import ir.nava.player.util.formatDuration
 import ir.nava.player.util.formatSpeed
 
@@ -107,7 +114,8 @@ fun PlayerScreen(
     player: PlayerViewModel,
     library: LibraryViewModel,
     onBack: () -> Unit,
-    onOpenEditor: (AudioTrack) -> Unit
+    onOpenEditor: (AudioTrack) -> Unit,
+    onOpenStyles: () -> Unit
 ) {
     val state by player.state.collectAsState()
     val position = rememberPlaybackPosition(player, state.isPlaying, state.mediaId)
@@ -117,6 +125,12 @@ fun PlayerScreen(
     val styleId by library.playerStyle.collectAsState()
     val style = PlayerStyle.fromId(styleId)
     val layout = layoutFor(style)
+    val themeMode by library.themeMode.collectAsState()
+    val appDark = when (themeMode) {
+        LibraryStore.THEME_DARK -> true
+        LibraryStore.THEME_LIGHT -> false
+        else -> isSystemInDarkTheme()
+    }
     val currentId = state.mediaId?.toLongOrNull()
     val allTracks by library.tracks.collectAsState()
     val currentTrack = remember(allTracks, currentId) {
@@ -130,7 +144,6 @@ fun PlayerScreen(
     var showMore by remember { mutableStateOf(false) }
     var showArt by remember { mutableStateOf(false) }
     var coverMessage by remember { mutableStateOf<String?>(null) }
-    var showStyles by remember { mutableStateOf(false) }
 
     val coverPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
@@ -155,15 +168,19 @@ fun PlayerScreen(
     BackHandler(onBack = onBack)
 
     val bgColor = MaterialTheme.colorScheme.background
-    val backdrop = backdropFor(
+    val skin = skinFor(
         style = style,
         accent = MaterialTheme.colorScheme.primary,
-        background = bgColor
+        background = bgColor,
+        onBackground = MaterialTheme.colorScheme.onBackground,
+        mutedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        chipColor = MaterialTheme.colorScheme.surfaceContainerHigh
     )
+    PlayerSystemBars(darkSkin = skin.dark, restoreDark = appDark)
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(backdrop)
+            .background(skin.backdrop)
     ) {
         if (layout.blurBackground && !state.artworkUri.isNullOrBlank()) {
             AsyncImage(
@@ -183,9 +200,11 @@ fun PlayerScreen(
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                bgColor.copy(alpha = layout.scrimAlpha),
-                                bgColor.copy(alpha = (layout.scrimAlpha + 0.4f).coerceAtMost(0.95f)),
-                                bgColor
+                                skin.scrim.copy(alpha = layout.scrimAlpha),
+                                skin.scrim.copy(
+                                    alpha = (layout.scrimAlpha + 0.4f).coerceAtMost(0.95f)
+                                ),
+                                skin.scrim
                             )
                         )
                     )
@@ -209,37 +228,37 @@ fun PlayerScreen(
                     Icon(
                         imageVector = Icons.Filled.ExpandMore,
                         contentDescription = "بستن",
-                        tint = MaterialTheme.colorScheme.onBackground
+                        tint = skin.onColor
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "در حال پخش",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = skin.mutedColor,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
                         text = if (state.queueSize > 1) "${state.queueSize} آهنگ در صف" else "نوا",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = skin.mutedColor,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                IconButton(onClick = { showStyles = true }) {
+                IconButton(onClick = onOpenStyles) {
                     Icon(
                         imageVector = Icons.Filled.Checkroom,
                         contentDescription = "سبک‌های پخش",
-                        tint = MaterialTheme.colorScheme.onBackground
+                        tint = skin.onColor
                     )
                 }
                 IconButton(onClick = { showMore = true }) {
                     Icon(
                         imageVector = Icons.Filled.MoreVert,
                         contentDescription = "بیشتر",
-                        tint = MaterialTheme.colorScheme.onBackground
+                        tint = skin.onColor
                     )
                 }
             }
@@ -267,7 +286,7 @@ fun PlayerScreen(
                     Text(
                         text = state.title.ifBlank { "چیزی برای پخش نیست" },
                         style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onBackground,
+                        color = skin.onColor,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -275,7 +294,7 @@ fun PlayerScreen(
                     Text(
                         text = state.artist.ifBlank { "نوا" },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = skin.mutedColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -287,7 +306,7 @@ fun PlayerScreen(
                             else Icons.Filled.FavoriteBorder,
                             contentDescription = "علاقه‌مندی",
                             tint = if (favorites.contains(id)) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
+                            else skin.mutedColor
                         )
                     }
                 }
@@ -313,20 +332,20 @@ fun PlayerScreen(
                         colors = SliderDefaults.colors(
                             thumbColor = MaterialTheme.colorScheme.primary,
                             activeTrackColor = MaterialTheme.colorScheme.primary,
-                            inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                            inactiveTrackColor = skin.trackColor
                         )
                     )
                     Row(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = formatDuration(shownPosition),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = skin.mutedColor
                         )
                         Spacer(Modifier.weight(1f))
                         Text(
                             text = formatDuration(state.durationMs),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = skin.mutedColor
                         )
                     }
                 }
@@ -344,14 +363,14 @@ fun PlayerScreen(
                         imageVector = Icons.Filled.Shuffle,
                         contentDescription = "تصادفی",
                         tint = if (state.shuffle) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
+                        else skin.mutedColor
                     )
                 }
                 IconButton(onClick = { player.previous() }) {
                     Icon(
                         imageVector = Icons.Filled.SkipPrevious,
                         contentDescription = "قبلی",
-                        tint = MaterialTheme.colorScheme.onBackground,
+                        tint = skin.onColor,
                         modifier = Modifier.size(34.dp)
                     )
                 }
@@ -375,7 +394,7 @@ fun PlayerScreen(
                     Icon(
                         imageVector = Icons.Filled.SkipNext,
                         contentDescription = "بعدی",
-                        tint = MaterialTheme.colorScheme.onBackground,
+                        tint = skin.onColor,
                         modifier = Modifier.size(34.dp)
                     )
                 }
@@ -385,7 +404,7 @@ fun PlayerScreen(
                         else Icons.Filled.Repeat,
                         contentDescription = "تکرار",
                         tint = if (state.repeatMode != 0) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
+                        else skin.mutedColor
                     )
                 }
             }
@@ -401,6 +420,7 @@ fun PlayerScreen(
                         icon = Icons.Filled.Speed,
                         label = formatSpeed(state.speed),
                         active = state.speed != 1f,
+                        skin = skin,
                         onClick = { showSpeed = true }
                     )
                 }
@@ -413,6 +433,7 @@ fun PlayerScreen(
                             "تایمر خواب"
                         },
                         active = sleepRemaining > 0,
+                        skin = skin,
                         onClick = { showSleep = true }
                     )
                 }
@@ -421,6 +442,7 @@ fun PlayerScreen(
                         icon = Icons.Filled.Tune,
                         label = "اکولایزر",
                         active = false,
+                        skin = skin,
                         onClick = { showEq = true }
                     )
                 }
@@ -429,6 +451,7 @@ fun PlayerScreen(
                         icon = Icons.Filled.QueueMusic,
                         label = "صف",
                         active = false,
+                        skin = skin,
                         onClick = { showQueue = true }
                     )
                 }
@@ -438,6 +461,7 @@ fun PlayerScreen(
                         label = "ویرایش",
                         active = false,
                         enabled = currentTrack != null,
+                        skin = skin,
                         onClick = {
                             currentTrack?.let { onOpenEditor(it) }
                         }
@@ -446,24 +470,6 @@ fun PlayerScreen(
             }
 
             Spacer(Modifier.weight(0.7f))
-        }
-    }
-
-    if (showStyles) {
-        ModalBottomSheet(
-            onDismissRequest = { showStyles = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.background
-        ) {
-            PlayerStylesScreen(
-                currentStyleId = styleId,
-                accent = MaterialTheme.colorScheme.primary,
-                onSelect = { id ->
-                    library.setPlayerStyle(id)
-                    showStyles = false
-                },
-                onBack = { showStyles = false }
-            )
         }
     }
 
@@ -477,10 +483,10 @@ fun PlayerScreen(
             Text(
                 text = coverMessage!!,
                 style = MaterialTheme.typography.labelMedium,
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onInverseSurface,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(Color.Black.copy(alpha = 0.7f))
+                    .background(MaterialTheme.colorScheme.inverseSurface)
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             )
         }
@@ -720,22 +726,47 @@ fun PlayerScreen(
 }
 
 @Composable
+private fun PlayerSystemBars(darkSkin: Boolean, restoreDark: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(darkSkin, restoreDark) {
+        val activity = view.context.findActivity()
+        val controller = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
+        controller?.isAppearanceLightStatusBars = !darkSkin
+        controller?.isAppearanceLightNavigationBars = !darkSkin
+        onDispose {
+            controller?.isAppearanceLightStatusBars = !restoreDark
+            controller?.isAppearanceLightNavigationBars = !restoreDark
+        }
+    }
+}
+
+private fun Context.findActivity(): Activity? {
+    var current: Context? = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return current as? Activity
+}
+
+@Composable
 private fun PlayerChip(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     active: Boolean,
+    skin: PlayerSkin,
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val tint = when {
-        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+        !enabled -> skin.mutedColor.copy(alpha = 0.4f)
         active -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> skin.mutedColor
     }
     Surface(
         shape = RoundedCornerShape(50),
-        color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-        else MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+        else skin.chipColor,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .clickable(enabled = enabled) { onClick() }

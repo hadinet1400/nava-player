@@ -2,6 +2,7 @@ package ir.nava.player.ui.theme
 
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -76,6 +77,21 @@ fun layoutFor(style: PlayerStyle): PlayerLayout = when (style) {
     )
 }
 
+/**
+ * Everything the player draws on top of a skin's backdrop. Dark skins keep
+ * white text no matter which app theme is active, so a skin never ends up
+ * with black text on a black backdrop.
+ */
+data class PlayerSkin(
+    val backdrop: Brush,
+    val scrim: Color,
+    val onColor: Color,
+    val mutedColor: Color,
+    val chipColor: Color,
+    val trackColor: Color,
+    val dark: Boolean
+)
+
 /** Deep backdrop used by the dark skins. */
 fun darkBackdrop(): Brush = Brush.verticalGradient(
     listOf(Color(0xFF14161C), Color(0xFF0A0C10), Color(0xFF050608))
@@ -99,4 +115,60 @@ fun backdropFor(
     PlayerStyle.GLOW -> glowBackdrop(accent, background)
     PlayerStyle.VINYL, PlayerStyle.COMPACT -> darkBackdrop()
     PlayerStyle.CASSETTE -> cassetteBackdrop()
+}
+
+private val DarkOn = Color(0xFFF3F6FB)
+private val DarkMuted = Color(0xFFA3ADBC)
+private val DarkChip = Color(0xFF232833)
+private val DarkTrack = Color(0xFF3A4150)
+
+/**
+ * Resolves the colours that sit on top of the skin. [onBackground],
+ * [mutedColor] and [chipColor] come from the active Material theme and are
+ * only used by the glow skin, which follows the app's light/dark mode.
+ */
+fun skinFor(
+    style: PlayerStyle,
+    accent: Color,
+    background: Color,
+    onBackground: Color,
+    mutedColor: Color,
+    chipColor: Color
+): PlayerSkin = when (style) {
+    PlayerStyle.GLOW -> PlayerSkin(
+        backdrop = glowBackdrop(accent, background),
+        scrim = background,
+        onColor = onBackground,
+        mutedColor = mutedColor,
+        chipColor = chipColor,
+        trackColor = mutedColor.copy(alpha = 0.28f),
+        dark = background.luminance() < 0.4f
+    )
+    PlayerStyle.VINYL -> PlayerSkin(
+        backdrop = darkBackdrop(),
+        scrim = Color(0xFF05070A),
+        onColor = DarkOn,
+        mutedColor = DarkMuted,
+        chipColor = DarkChip,
+        trackColor = DarkTrack,
+        dark = true
+    )
+    PlayerStyle.CASSETTE -> PlayerSkin(
+        backdrop = cassetteBackdrop(),
+        scrim = Color(0xFF0A0C0F),
+        onColor = DarkOn,
+        mutedColor = DarkMuted,
+        chipColor = DarkChip,
+        trackColor = DarkTrack,
+        dark = true
+    )
+    PlayerStyle.COMPACT -> PlayerSkin(
+        backdrop = darkBackdrop(),
+        scrim = Color(0xFF05070A),
+        onColor = DarkOn,
+        mutedColor = DarkMuted,
+        chipColor = DarkChip,
+        trackColor = DarkTrack,
+        dark = true
+    )
 }

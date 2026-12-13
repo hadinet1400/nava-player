@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -15,6 +16,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -42,8 +46,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import ir.nava.player.ui.components.PlayerCoverArt
+import ir.nava.player.ui.theme.PlayerSkin
 import ir.nava.player.ui.theme.PlayerStyle
-import ir.nava.player.ui.theme.backdropFor
+import ir.nava.player.ui.theme.skinFor
 
 /**
  * Full-screen style gallery: one large live preview per page, its name
@@ -66,6 +71,8 @@ fun PlayerStylesScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
             .navigationBarsPadding()
     ) {
         Row(
@@ -77,7 +84,8 @@ fun PlayerStylesScreen(
             IconButton(onClick = onBack) {
                 Icon(
                     imageVector = Icons.Filled.ArrowForward,
-                    contentDescription = "بازگشت"
+                    contentDescription = "بازگشت",
+                    tint = MaterialTheme.colorScheme.onBackground
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -97,7 +105,7 @@ fun PlayerStylesScreen(
 
         HorizontalPager(
             state = pagerState,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 48.dp),
+            contentPadding = PaddingValues(horizontal = 40.dp),
             pageSpacing = 16.dp,
             modifier = Modifier.weight(1f)
         ) { index ->
@@ -167,7 +175,7 @@ fun PlayerStylesScreen(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = if (alreadyActive) "همین سبک فعال است" else "اعمال",
+                text = if (alreadyActive) "همین سبک فعال است" else "اعمال این سبک",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = if (alreadyActive) MaterialTheme.colorScheme.onSurfaceVariant
@@ -181,22 +189,30 @@ fun PlayerStylesScreen(
 
 @Composable
 private fun StylePage(style: PlayerStyle, accent: Color, active: Boolean) {
-    val background = MaterialTheme.colorScheme.background
+    val skin = skinFor(
+        style = style,
+        accent = accent,
+        background = MaterialTheme.colorScheme.background,
+        onBackground = MaterialTheme.colorScheme.onBackground,
+        mutedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        chipColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    )
     Box(
         modifier = Modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(26.dp))
-            .background(backdropFor(style, accent, background))
+            .background(skin.backdrop)
             .border(
                 width = if (active) 2.5.dp else 1.dp,
-                color = if (active) accent else Color.White.copy(alpha = 0.10f),
+                color = if (active) accent else skin.onColor.copy(alpha = 0.12f),
                 shape = RoundedCornerShape(26.dp)
             )
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 20.dp, vertical = 20.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 18.dp)
         ) {
             Box(
                 modifier = Modifier
@@ -208,67 +224,38 @@ private fun StylePage(style: PlayerStyle, accent: Color, active: Boolean) {
                     style = style,
                     artworkUri = null,
                     accent = accent,
-                    modifier = Modifier.fillMaxSize(0.94f),
+                    modifier = Modifier.fillMaxSize(0.96f),
                     corner = 24.dp
                 )
             }
 
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(16.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Enjoy Music",
+                        text = "نمونه آهنگ",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = skin.onColor
                     )
                     Text(
-                        text = "Every melody is a story",
+                        text = "نوا پلیر",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.6f)
+                        color = skin.mutedColor
                     )
                 }
                 Icon(
                     imageVector = Icons.Filled.FavoriteBorder,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.85f),
+                    tint = skin.mutedColor,
                     modifier = Modifier.size(20.dp)
                 )
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.22f))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.38f)
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(accent)
-                    )
-                }
-            }
-            Row(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "00:56",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.6f)
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = "03:30",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.6f)
-                )
-            }
+            PreviewProgress(skin = skin, accent = accent)
 
             Spacer(Modifier.height(10.dp))
 
@@ -280,13 +267,13 @@ private fun StylePage(style: PlayerStyle, accent: Color, active: Boolean) {
                 Icon(
                     imageVector = Icons.Filled.Repeat,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.8f),
+                    tint = skin.mutedColor,
                     modifier = Modifier.size(20.dp)
                 )
                 Icon(
                     imageVector = Icons.Filled.SkipPrevious,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = skin.onColor,
                     modifier = Modifier.size(22.dp)
                 )
                 Box(
@@ -306,13 +293,13 @@ private fun StylePage(style: PlayerStyle, accent: Color, active: Boolean) {
                 Icon(
                     imageVector = Icons.Filled.SkipNext,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = skin.onColor,
                     modifier = Modifier.size(22.dp)
                 )
                 Icon(
                     imageVector = Icons.Filled.QueueMusic,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.8f),
+                    tint = skin.mutedColor,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -335,6 +322,40 @@ private fun StylePage(style: PlayerStyle, accent: Color, active: Boolean) {
                     modifier = Modifier.size(16.dp)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun PreviewProgress(skin: PlayerSkin, accent: Color) {
+    Column {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .clip(RoundedCornerShape(50))
+                .background(skin.trackColor)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.38f)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(accent)
+            )
+        }
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "۰۰:۵۶",
+                style = MaterialTheme.typography.labelSmall,
+                color = skin.mutedColor
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "۰۳:۳۰",
+                style = MaterialTheme.typography.labelSmall,
+                color = skin.mutedColor
+            )
         }
     }
 }

@@ -131,7 +131,7 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
         return
     }
 
-    val showChrome = route != "player"
+    val showChrome = route != "player" && route != "styles"
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -263,7 +263,10 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
                 PlayerStylesScreen(
                     currentStyleId = styleId,
                     accent = MaterialTheme.colorScheme.primary,
-                    onSelect = { library.setPlayerStyle(it) },
+                    onSelect = { id ->
+                        library.setPlayerStyle(id)
+                        navController.popBackStack()
+                    },
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -285,7 +288,10 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
                     player = player,
                     library = library,
                     onBack = { navController.popBackStack() },
-                    onOpenEditor = openEditor
+                    onOpenEditor = openEditor,
+                    onOpenStyles = {
+                        navController.navigate("styles") { launchSingleTop = true }
+                    }
                 )
             }
         }

@@ -7,7 +7,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "uploads/noqte-gpt-image-2-6-bd07bd.jpg"
+SRC = ROOT / "uploads/noqte-gpt-image-2-6-36c07a_40fa5a88.jpg"
 RES = ROOT / "app/src/main/res"
 
 DENSITIES = {
@@ -19,9 +19,14 @@ DENSITIES = {
 }
 
 # Colours sampled from the artwork so the adaptive background blends in.
-BG_INNER = (30, 112, 242)
-BG_MID = (2, 88, 208)
-BG_EDGE = (1, 38, 116)
+BG_INNER = (11, 129, 252)
+BG_MID = (2, 86, 190)
+BG_EDGE = (0, 39, 144)
+
+# The artwork draws a rounded card inset in a blue glow. The adaptive layer
+# uses just that card, zoomed to the full 108dp canvas, so the launcher mask
+# only ever crops the card's own edges.
+CARD_INSET = 0.135
 
 
 def rounded_mask(size: int, radius_ratio: float = 0.225) -> Image.Image:
@@ -86,47 +91,50 @@ def feathered_art(size: int, fill_ratio: float) -> Image.Image:
     return canvas
 
 
+def card_of(art: Image.Image) -> Image.Image:
+    """The rounded card inside the artwork, without the surrounding glow."""
+    side = art.width
+    inset = int(side * CARD_INSET)
+    return art.crop((inset, inset, side - inset, side - inset))
+
+
 def main() -> None:
     art = Image.open(SRC).convert("RGB").resize((1024, 1024), Image.LANCZOS)
+    card = card_of(art)
 
     for density, scale in DENSITIES.items():
         folder = RES / f"mipmap-{density}"
         folder.mkdir(parents=True, exist_ok=True)
 
         legacy_px = int(48 * scale)
-        legacy = art.resize((legacy_px, legacy_px), Image.LANCZOS).convert("RGBA")
+        legacy = card.resize((legacy_px, legacy_px), Image.LANCZOS).convert("RGBA")
         legacy.putalpha(rounded_mask(legacy_px))
         legacy.save(folder / "ic_launcher.png")
 
-        # Round icon: zoom in so the square's own border leaves the circle.
-        zoom = int(legacy_px * 1.36)
-        round_icon = art.resize((zoom, zoom), Image.LANCZOS).convert("RGBA")
-        shift = (zoom - legacy_px) // 2
-        round_icon = round_icon.crop((shift, shift, shift + legacy_px, shift + legacy_px))
+        # Round icon: the card already fills the frame, so just mask it.
+        round_icon = card.resize((legacy_px, legacy_px), Image.LANCZOS).convert("RGBA")
         round_icon.putalpha(circle_mask(legacy_px))
         round_icon.save(folder / "ic_launcher_round.png")
 
-        # Adaptive icon: the artwork fills the whole 108dp canvas, so the
-        # launcher's mask only ever sees the emblem and its blue backdrop.
+        # Adaptive icon: the card fills the whole 108dp canvas, so the
+        # launcher's mask only ever sees the emblem and its blue card.
         adaptive_px = int(108 * scale)
-        adaptive = art.resize((adaptive_px, adaptive_px), Image.LANCZOS).convert("RGBA")
+        adaptive = card.resize((adaptive_px, adaptive_px), Image.LANCZOS).convert("RGBA")
         adaptive.save(folder / "ic_launcher_background.png")
         Image.new("RGBA", (adaptive_px, adaptive_px), (0, 0, 0, 0)).save(
             folder / "ic_launcher_foreground.png"
         )
 
         # Monochrome layer for Android 13 themed icons.
-        gray = art.convert("L").resize((1024, 1024), Image.LANCZOS)
+        gray = card.convert("L").resize((adaptive_px, adaptive_px), Image.LANCZOS)
         mono = Image.new("RGBA", (adaptive_px, adaptive_px), (0, 0, 0, 0))
         white = Image.new("RGBA", (adaptive_px, adaptive_px), (255, 255, 255, 255))
-        mono.paste(white, (0, 0), gray.point(lambda v: 255 if v > 130 else 0).resize(
-            (adaptive_px, adaptive_px), Image.LANCZOS
-        ))
+        mono.paste(white, (0, 0), gray.point(lambda v: 255 if v > 130 else 0))
         mono.save(folder / "ic_launcher_monochrome.png")
 
     drawable = RES / "drawable-nodpi"
     drawable.mkdir(parents=True, exist_ok=True)
-    logo = art.resize((512, 512), Image.LANCZOS).convert("RGBA")
+    logo = card.resize((512, 512), Image.LANCZOS).convert("RGBA")
     logo.putalpha(rounded_mask(512))
     logo.save(drawable / "nava_logo.png")
 
@@ -137,12 +145,10 @@ def main() -> None:
     # Contact sheet for a quick visual check.
     preview = Image.new("RGB", (760, 260), (242, 245, 250))
     preview.paste(art.resize((240, 240), Image.LANCZOS), (10, 10))
-    circ = art.resize((int(240 * 1.36), int(240 * 1.36)), Image.LANCZOS).convert("RGBA")
-    shift = int(240 * 0.18)
-    circ = circ.crop((shift, shift, shift + 240, shift + 240))
+    circ = card.resize((240, 240), Image.LANCZOS).convert("RGBA")
     circ.putalpha(circle_mask(240))
     preview.paste(circ, (260, 10), circ)
-    adaptive = art.crop((170, 170, 854, 854)).resize((240, 240), Image.LANCZOS).convert("RGBA")
+    adaptive = card.resize((240, 240), Image.LANCZOS).convert("RGBA")
     adaptive.putalpha(rounded_mask(240, 0.28))
     preview.paste(adaptive, (510, 10), adaptive)
     preview.save(ROOT / "tools/icon-preview.png")

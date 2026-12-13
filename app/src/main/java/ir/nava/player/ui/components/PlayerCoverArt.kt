@@ -57,10 +57,16 @@ fun PlayerCoverArt(
 private fun ArtImage(
     artworkUri: String?,
     modifier: Modifier = Modifier,
-    placeholderTint: Color = Color.White.copy(alpha = 0.45f)
+    placeholderTint: Color = Color.White.copy(alpha = 0.45f),
+    placeholder: Brush = Brush.linearGradient(
+        listOf(Color(0xFF2A2140), Color(0xFF123240))
+    )
 ) {
     val context = LocalContext.current
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+    Box(
+        modifier = modifier.background(placeholder),
+        contentAlignment = Alignment.Center
+    ) {
         Icon(
             imageVector = Icons.Filled.MusicNote,
             contentDescription = null,
@@ -108,7 +114,13 @@ private fun GlowArt(artworkUri: String?, accent: Color, modifier: Modifier, corn
                     )
                 )
         ) {
-            ArtImage(artworkUri, Modifier.fillMaxSize())
+            ArtImage(
+                artworkUri = artworkUri,
+                modifier = Modifier.fillMaxSize(),
+                placeholder = Brush.linearGradient(
+                    listOf(accent.copy(alpha = 0.55f), Color(0xFF23262E))
+                )
+            )
         }
     }
 }
@@ -174,7 +186,13 @@ private fun VinylArt(artworkUri: String?, accent: Color, modifier: Modifier) {
                 .clip(CircleShape)
                 .background(accent.copy(alpha = 0.35f))
         ) {
-            ArtImage(artworkUri, Modifier.fillMaxSize())
+            ArtImage(
+                artworkUri = artworkUri,
+                modifier = Modifier.fillMaxSize(),
+                placeholder = Brush.linearGradient(
+                    listOf(accent.copy(alpha = 0.5f), Color(0xFF1A1D24))
+                )
+            )
         }
         Box(
             modifier = Modifier
@@ -230,7 +248,13 @@ private fun CassetteArt(artworkUri: String?, accent: Color, modifier: Modifier) 
                     .clip(RoundedCornerShape(16.dp))
                     .background(Color(0xFF1B1D21))
             ) {
-                ArtImage(artworkUri, Modifier.fillMaxSize())
+                ArtImage(
+                    artworkUri = artworkUri,
+                    modifier = Modifier.fillMaxSize(),
+                    placeholder = Brush.linearGradient(
+                        listOf(accent.copy(alpha = 0.45f), Color(0xFF1B1D21))
+                    )
+                )
 
                 // Reels on top of the artwork
                 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -359,7 +383,13 @@ private fun CompactArt(artworkUri: String?, accent: Color, modifier: Modifier) {
                         .clip(CircleShape)
                         .background(Color(0xFF0E1014))
                 ) {
-                    ArtImage(artworkUri, Modifier.fillMaxSize())
+                    ArtImage(
+                        artworkUri = artworkUri,
+                        modifier = Modifier.fillMaxSize(),
+                        placeholder = Brush.linearGradient(
+                            listOf(accent.copy(alpha = 0.4f), Color(0xFF0E1014))
+                        )
+                    )
                 }
             }
 
