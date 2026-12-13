@@ -566,12 +566,22 @@ private fun EditorScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                maxItemsInEachRow = 3
+            ) {
                 listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { option ->
                     FilterChip(
                         selected = speed == option,
                         onClick = { speed = option },
-                        label = { Text("${option}×") }
+                        label = {
+                            Text(
+                                text = formatSpeedLabel(option),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     )
                 }
             }
@@ -721,4 +731,15 @@ private fun LabeledSlider(
             modifier = Modifier.width(56.dp)
         )
     }
+}
+
+/** Persian label for a playback speed chip. */
+private fun formatSpeedLabel(speed: Float): String = when (speed) {
+    0.5f -> "۰٫۵×"
+    0.75f -> "۰٫۷۵×"
+    1f -> "عادی"
+    1.25f -> "۱٫۲۵×"
+    1.5f -> "۱٫۵×"
+    2f -> "۲×"
+    else -> "${speed}×"
 }

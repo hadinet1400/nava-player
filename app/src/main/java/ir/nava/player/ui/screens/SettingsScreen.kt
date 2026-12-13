@@ -8,6 +8,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,7 +31,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -66,6 +69,7 @@ import ir.nava.player.ui.theme.PlayerStyle
 import ir.nava.player.ui.theme.NavaAccents
 import ir.nava.player.ui.theme.NavaColors
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(library: LibraryViewModel, onOpenPrivacy: () -> Unit = {}) {
     val context = LocalContext.current
@@ -82,6 +86,7 @@ fun SettingsScreen(library: LibraryViewModel, onOpenPrivacy: () -> Unit = {}) {
     var autoLockSeconds by remember { mutableIntStateOf(lock.autoLockSeconds) }
 
     var showPinDialog by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
     var enableAfterPin by remember { mutableStateOf(false) }
     var pinFirst by remember { mutableStateOf("") }
     var pinSecond by remember { mutableStateOf("") }
@@ -97,24 +102,29 @@ fun SettingsScreen(library: LibraryViewModel, onOpenPrivacy: () -> Unit = {}) {
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
             .padding(horizontal = 20.dp)
-            .padding(bottom = 32.dp)
+            .padding(bottom = 24.dp)
     ) {
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
-            text = "تنظیمات",
-            style = MaterialTheme.typography.headlineMedium,
+            text = "تنظیمات برنامه",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground
         )
         Text(
-            text = "نوا پلیر، ساده و بی‌دردسر",
+            text = "ظاهر، صدا، حریم خصوصی و پشتیبانی",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(14.dp))
         SettingsCard(title = "ظاهر برنامه") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 ThemeChip("سیستم", themeMode == LibraryStore.THEME_SYSTEM) {
                     library.setTheme(LibraryStore.THEME_SYSTEM)
                 }
@@ -134,7 +144,10 @@ fun SettingsScreen(library: LibraryViewModel, onOpenPrivacy: () -> Unit = {}) {
                 fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 NavaAccents.forEach { accent ->
                     val selected = accent.id == accentId
                     Box(
@@ -351,20 +364,22 @@ fun SettingsScreen(library: LibraryViewModel, onOpenPrivacy: () -> Unit = {}) {
         }
 
         Spacer(Modifier.height(14.dp))
-        SettingsCard(title = "درباره ما") {
+        SettingsCard(title = "درباره و پشتیبانی") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(NavaColors.Teal.copy(alpha = 0.14f)),
+                        .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Info,
+                        painter = androidx.compose.ui.res.painterResource(
+                            ir.nava.player.R.drawable.nava_logo
+                        ),
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
+                        tint = Color.Unspecified,
+                        modifier = Modifier.size(44.dp)
                     )
                 }
                 Spacer(Modifier.width(12.dp))
@@ -381,41 +396,45 @@ fun SettingsScreen(library: LibraryViewModel, onOpenPrivacy: () -> Unit = {}) {
                     )
                 }
             }
+
             Spacer(Modifier.height(12.dp))
             Text(
-                text = "پلیر بومی اندروید برای آهنگ و فیلم، ساخته‌شده با Kotlin و موتور ExoPlayer. " +
-                    "همه‌چیز روی خود گوشی انجام می‌شود؛ هیچ فایلی آپلود نمی‌شود و هیچ داده‌ای " +
-                    "با شخص ثالث به اشتراک گذاشته نمی‌شود.",
+                text = "نوا پلیر یک پخش‌کنندهٔ ساده و سریع برای آهنگ و فیلم است. " +
+                    "همه‌چیز روی گوشی خودت انجام می‌شود؛ هیچ فایلی جایی فرستاده نمی‌شود.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = "فرمت‌های پشتیبانی‌شده",
-                style = MaterialTheme.typography.titleSmall
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "صدا: MP3، M4A/AAC، FLAC، WAV، OGG/Opus، AMR\n" +
-                    "ویدیو: MP4، MKV، WebM، MOV، 3GP، HLS، TS",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(8.dp))
-            ActionRow(
-                icon = Icons.Filled.Share,
-                label = "معرفی نوا پلیر به دوستان",
-                onClick = {
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(
-                            Intent.EXTRA_TEXT,
-                            "نوا پلیر؛ پخش آهنگ و فیلم با امکانات کامل.\n" +
-                                "https://github.com/hadinet1400/nava-player"
+
+            Spacer(Modifier.height(14.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AboutButton(
+                    icon = Icons.Filled.Info,
+                    label = "درباره ما",
+                    filled = false,
+                    modifier = Modifier.weight(1f),
+                    onClick = { showAbout = true }
+                )
+                AboutButton(
+                    icon = Icons.Filled.SupportAgent,
+                    label = "پشتیبانی",
+                    filled = true,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        val intent = Intent(
+                            Intent.ACTION_VIEW,
+                            android.net.Uri.parse(SUPPORT_URL)
                         )
+                        runCatching { context.startActivity(intent) }
                     }
-                    runCatching { context.startActivity(Intent.createChooser(intent, "هم‌رسانی")) }
-                }
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "پشتیبانی در پیام‌رسان بله: ble.ir/majaziwc",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
@@ -426,6 +445,61 @@ fun SettingsScreen(library: LibraryViewModel, onOpenPrivacy: () -> Unit = {}) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth(),
             textAlign = TextAlign.Center
+        )
+    }
+
+    if (showAbout) {
+        AlertDialog(
+            onDismissRequest = { showAbout = false },
+            icon = {
+                Icon(
+                    painter = androidx.compose.ui.res.painterResource(
+                        ir.nava.player.R.drawable.nava_logo
+                    ),
+                    contentDescription = null,
+                    tint = Color.Unspecified,
+                    modifier = Modifier.size(56.dp)
+                )
+            },
+            title = { Text("نوا پلیر") },
+            text = {
+                Column {
+                    Text(
+                        text = "پخش‌کنندهٔ آهنگ و فیلم برای اندروید.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "نسخه ${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "کارهایی که با نوا می‌توانی بکنی:",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    listOf(
+                        "گوش دادن به همهٔ آهنگ‌های گوشی، با اکولایزر و تایمر خواب",
+                        "دیدن فیلم با زیرنویس، تغییر سرعت و تصویر در تصویر",
+                        "برش آهنگ و تبدیل آن به MP3 یا M4A",
+                        "پخش مستقیم از لینک، بدون دانلود",
+                        "قفل برنامه با رمز و اثر انگشت"
+                    ).forEach { line ->
+                        Text(
+                            text = "•  $line",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(2.dp))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAbout = false }) { Text("باشه") }
+            }
         )
     }
 
@@ -574,5 +648,44 @@ private fun ActionRow(
         )
         Spacer(Modifier.width(12.dp))
         Text(text = label, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+private const val SUPPORT_URL = "https://ble.ir/majaziwc"
+
+@Composable
+private fun AboutButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    filled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (filled) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.surfaceContainerHighest
+            )
+            .clickable { onClick() },
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (filled) MaterialTheme.colorScheme.onPrimary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (filled) MaterialTheme.colorScheme.onPrimary
+            else MaterialTheme.colorScheme.onSurface
+        )
     }
 }
