@@ -1,0 +1,129 @@
+{
+  "total_count": 1,
+  "jobs": [
+    {
+      "id": 151009929989,
+      "run_id": 49091850436,
+      "workflow_name": "Build APK",
+      "head_branch": "main",
+      "run_url": "https://api.github.com/repos/hadinet1400/nava-player/actions/runs/49091850436",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOWReL_M8AAAAjKOSrBQ",
+      "head_sha": "e2a866b5015ee2e83cee41406e503e301d8359d9",
+      "url": "https://api.github.com/repos/hadinet1400/nava-player/actions/jobs/151009929989",
+      "html_url": "https://github.com/hadinet1400/nava-player/actions/runs/49091850436/job/151009929989",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-13T09:18:08Z",
+      "started_at": "2026-12-13T09:18:10Z",
+      "completed_at": "2026-12-13T09:19:28Z",
+      "name": "build",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-12-13T09:18:11Z",
+          "completed_at": "2026-12-13T09:18:13Z"
+        },
+        {
+          "name": "Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-12-13T09:18:13Z",
+          "completed_at": "2026-12-13T09:18:14Z"
+        },
+        {
+          "name": "Set up JDK 17",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-12-13T09:18:14Z",
+          "completed_at": "2026-12-13T09:18:15Z"
+        },
+        {
+          "name": "Set up Gradle",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-12-13T09:18:15Z",
+          "completed_at": "2026-12-13T09:18:23Z"
+        },
+        {
+          "name": "Build signed release APK",
+          "status": "completed",
+          "conclusion": "failure",
+          "number": 5,
+          "started_at": "2026-12-13T09:18:23Z",
+          "completed_at": "2026-12-13T09:19:14Z"
+        },
+        {
+          "name": "Name the APK",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 6,
+          "started_at": "2026-12-13T09:19:14Z",
+          "completed_at": "2026-12-13T09:19:14Z"
+        },
+        {
+          "name": "Upload build artifact",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 7,
+          "started_at": "2026-12-13T09:19:14Z",
+          "completed_at": "2026-12-13T09:19:14Z"
+        },
+        {
+          "name": "Publish latest release",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8,
+          "started_at": "2026-12-13T09:19:14Z",
+          "completed_at": "2026-12-13T09:19:14Z"
+        },
+        {
+          "name": "Post Set up Gradle",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-12-13T09:19:14Z",
+          "completed_at": "2026-12-13T09:19:25Z"
+        },
+        {
+          "name": "Post Set up JDK 17",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-12-13T09:19:25Z",
+          "completed_at": "2026-12-13T09:19:25Z"
+        },
+        {
+          "name": "Post Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 16,
+          "started_at": "2026-12-13T09:19:25Z",
+          "completed_at": "2026-12-13T09:19:25Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 17,
+          "started_at": "2026-12-13T09:19:25Z",
+          "completed_at": "2026-12-13T09:19:25Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/hadinet1400/nava-player/check-runs/151009929989",
+      "labels": [
+        "ubuntu-latest"
+      ],
+      "runner_id": 1000000501,
+      "runner_name": "GitHub Actions 1000000501",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    }
+  ]
+}
