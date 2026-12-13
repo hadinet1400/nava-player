@@ -269,6 +269,7 @@ fun TrackActionsHost(
                 TextButton(onClick = {
                     confirmDelete = false
                     deleteMedia(track.uri)
+                    onDismiss()
                 }) {
                     Text("حذف", color = MaterialTheme.colorScheme.error)
                 }
