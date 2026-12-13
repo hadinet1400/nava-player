@@ -296,8 +296,14 @@ private fun KnobControl(
     accent: Color,
     onChange: (Short) -> Unit
 ) {
-    var normalized by remember(level, max) {
+    var normalized by remember {
         mutableFloatStateOf((level.toFloat() / max.toFloat()).coerceIn(-1f, 1f))
+    }
+
+    // Follow presets or external changes without fighting an active drag.
+    LaunchedEffect(level, max) {
+        val target = (level.toFloat() / max.toFloat()).coerceIn(-1f, 1f)
+        if (kotlin.math.abs(target - normalized) > 0.02f) normalized = target
     }
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
