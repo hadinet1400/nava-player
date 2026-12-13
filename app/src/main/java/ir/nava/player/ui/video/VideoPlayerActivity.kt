@@ -43,7 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Brightness6
-import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Fullscreen
@@ -726,7 +726,7 @@ private fun VideoPlayerScreen(
                         ) {
                             IconButton(onClick = { showTracks = true }) {
                                 Icon(
-                                    imageVector = Icons.Filled.ClosedCaption,
+                                    imageVector = Icons.Filled.Subtitles,
                                     contentDescription = "زیرنویس",
                                     tint = if (!subtitleOff) Color(0xFFA78BFA) else Color.White
                                 )

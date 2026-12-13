@@ -26,7 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -394,7 +394,7 @@ fun PlayerScreen(
                 }
                 item {
                     PlayerChip(
-                        icon = Icons.Filled.Equalizer,
+                        icon = Icons.Filled.Tune,
                         label = "اکولایزر",
                         active = false,
                         onClick = { showEq = true }
@@ -569,7 +569,7 @@ fun PlayerScreen(
                     showMore = false
                     currentTrack?.let { onOpenEditor(it) }
                 }
-                MoreRow(Icons.Filled.Equalizer, "اکولایزر") {
+                MoreRow(Icons.Filled.Tune, "اکولایزر") {
                     showMore = false
                     showEq = true
                 }
