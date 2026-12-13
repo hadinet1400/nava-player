@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Button
@@ -58,6 +59,7 @@ import ir.nava.player.playback.PlayerViewModel
 import ir.nava.player.ui.components.MiniPlayer
 import ir.nava.player.ui.components.rememberPlaybackPosition
 import ir.nava.player.ui.editor.EditorActivity
+import ir.nava.player.ui.screens.BrowserScreen
 import ir.nava.player.ui.screens.HomeScreen
 import ir.nava.player.ui.screens.PlayerScreen
 import ir.nava.player.ui.screens.PlaylistScreen
@@ -72,6 +74,7 @@ private val tabs = listOf(
     Tab("home", "خانه", Icons.Filled.Home),
     Tab("songs", "آهنگ‌ها", Icons.Filled.MusicNote),
     Tab("videos", "ویدیوها", Icons.Filled.VideoLibrary),
+    Tab("browser", "مرورگر", Icons.Filled.Public),
     Tab("settings", "تنظیمات", Icons.Filled.Settings)
 )
 
@@ -143,7 +146,8 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
                     )
                     NavigationBar(
                         containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 0.dp
+                        tonalElevation = 0.dp,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         tabs.forEach { tab ->
                             NavigationBarItem(
@@ -161,7 +165,14 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
                                         contentDescription = tab.label
                                     )
                                 },
-                                label = { Text(tab.label) }
+                                label = { Text(tab.label) },
+                                colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             )
                         }
                     }
@@ -206,6 +217,14 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
                     onOpenVideo = { video ->
                         context.startActivity(VideoPlayerActivity.intent(context, video))
                     }
+                )
+            }
+
+            composable("browser") {
+                BrowserScreen(
+                    library = library,
+                    player = player,
+                    onOpenPlayer = { navController.navigate("player") { launchSingleTop = true } }
                 )
             }
 

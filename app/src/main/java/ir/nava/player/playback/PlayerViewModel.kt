@@ -152,6 +152,26 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun playTrack(track: AudioTrack) = playTracks(listOf(track), 0)
 
+    /** Plays a direct audio link from the built-in browser. */
+    fun playUrl(url: String, title: String) {
+        val c = controller ?: return
+        val item = MediaItem.Builder()
+            .setMediaId("link:$url")
+            .setUri(url)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setArtist("پخش از لینک")
+                    .setIsBrowsable(false)
+                    .setIsPlayable(true)
+                    .build()
+            )
+            .build()
+        c.setMediaItems(listOf(item), 0, 0L)
+        c.prepare()
+        c.play()
+    }
+
     fun playNext(track: AudioTrack) {
         val c = controller ?: return
         val insertIndex = (c.currentMediaItemIndex + 1).coerceAtMost(c.mediaItemCount)

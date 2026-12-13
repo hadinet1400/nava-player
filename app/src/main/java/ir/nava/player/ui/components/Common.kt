@@ -108,6 +108,13 @@ fun SectionHeader(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(
+            modifier = Modifier
+                .size(width = 4.dp, height = 20.dp)
+                .clip(RoundedCornerShape(50))
+                .background(NavaColors.Teal)
+        )
+        Spacer(Modifier.width(8.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,

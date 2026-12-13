@@ -116,12 +116,17 @@ fun PlayerScreen(
 
     BackHandler(onBack = onBack)
 
+    val bgColor = MaterialTheme.colorScheme.background
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF191D2B), NavaColors.Bg, NavaColors.Bg)
+                    listOf(
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        bgColor,
+                        bgColor
+                    )
                 )
             )
     ) {
@@ -143,9 +148,9 @@ fun PlayerScreen(
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                NavaColors.Bg.copy(alpha = 0.35f),
-                                NavaColors.Bg.copy(alpha = 0.85f),
-                                NavaColors.Bg
+                                bgColor.copy(alpha = 0.45f),
+                                bgColor.copy(alpha = 0.88f),
+                                bgColor
                             )
                         )
                     )

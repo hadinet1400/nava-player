@@ -53,6 +53,10 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.VolumeOff
@@ -81,7 +85,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -278,6 +284,14 @@ class VideoPlayerActivity : ComponentActivity() {
                 putExtra(EXTRA_TITLE, video.title)
                 putExtra(EXTRA_ID, video.id)
             }
+
+        /** Opens a direct video link from the built-in browser. */
+        fun intentForUrl(context: Context, url: String, title: String): Intent =
+            Intent(context, VideoPlayerActivity::class.java).apply {
+                putExtra(EXTRA_URI, url)
+                putExtra(EXTRA_TITLE, title)
+                putExtra(EXTRA_ID, -1L)
+            }
     }
 }
 
@@ -321,6 +335,28 @@ private fun VideoPlayerScreen(
     var textOptions by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
     var audioOptions by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
     var subtitleOff by remember { mutableStateOf(true) }
+    var rotation by remember { mutableIntStateOf(0) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var abStart by remember { mutableStateOf<Long?>(null) }
+    var abEnd by remember { mutableStateOf<Long?>(null) }
+
+    fun cycleOrientation() {
+        val act = activity ?: return
+        when (act.requestedOrientation) {
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE -> {
+                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                feedbackText = "حالت عمودی"
+            }
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT -> {
+                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                feedbackText = "چرخش خودکار"
+            }
+            else -> {
+                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                feedbackText = "حالت افقی"
+            }
+        }
+    }
 
     var dragPreview by remember { mutableStateOf<Long?>(null) }
     var gestureMode by remember { mutableIntStateOf(0) }
@@ -397,6 +433,17 @@ private fun VideoPlayerScreen(
         }
     }
 
+    LaunchedEffect(abStart, abEnd) {
+        while (true) {
+            val start = abStart
+            val end = abEnd
+            if (start != null && end != null && player.currentPosition >= end) {
+                player.seekTo(start)
+            }
+            delay(200)
+        }
+    }
+
     LaunchedEffect(controlsVisible, isPlaying, locked) {
         if (controlsVisible && isPlaying && !locked) {
             delay(3_500)
@@ -418,7 +465,10 @@ private fun VideoPlayerScreen(
     ) {
         AndroidView(
             factory = { playerView },
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .rotate(rotation.toFloat())
+                .scale(zoom)
         )
 
         if (!inPip) {
@@ -610,6 +660,13 @@ private fun VideoPlayerScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
+                        IconButton(onClick = { cycleOrientation() }) {
+                            Icon(
+                                imageVector = Icons.Filled.ScreenRotation,
+                                contentDescription = "چرخش صفحه",
+                                tint = Color.White
+                            )
+                        }
                         IconButton(onClick = { locked = true; controlsVisible = false }) {
                             Icon(
                                 imageVector = Icons.Filled.Lock,
@@ -738,6 +795,37 @@ private fun VideoPlayerScreen(
                                     tint = Color.White
                                 )
                             }
+                            IconButton(onClick = {
+                                val start = abStart
+                                when {
+                                    start == null -> {
+                                        abStart = player.currentPosition
+                                        abEnd = null
+                                        feedbackText = "نقطه A ثبت شد"
+                                    }
+                                    abEnd == null -> {
+                                        val end = player.currentPosition
+                                        if (end > start + 1_000L) {
+                                            abEnd = end
+                                            feedbackText = "تکرار A-B فعال شد"
+                                        } else {
+                                            abStart = null
+                                            feedbackText = "بازه خیلی کوتاه بود"
+                                        }
+                                    }
+                                    else -> {
+                                        abStart = null
+                                        abEnd = null
+                                        feedbackText = "تکرار A-B خاموش شد"
+                                    }
+                                }
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Repeat,
+                                    contentDescription = "تکرار A-B",
+                                    tint = if (abStart != null) Color(0xFF2DD4BF) else Color.White
+                                )
+                            }
                             Spacer(Modifier.weight(1f))
                             Text(
                                 text = if (speed != 1f) "${speed}×" else "",
@@ -859,6 +947,66 @@ private fun VideoPlayerScreen(
                         },
                         label = { Text("برش") }
                     )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Text("بزرگ‌نمایی تصویر", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                Spacer(Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf(1f, 1.25f, 1.5f, 2f)) { option ->
+                        FilterChip(
+                            selected = zoom == option,
+                            onClick = { zoom = option },
+                            label = { Text("${option}×") }
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Text("چرخش تصویر", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0, 90, 180, 270).forEach { option ->
+                        FilterChip(
+                            selected = rotation == option,
+                            onClick = { rotation = option },
+                            label = { Text("$option°") }
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "تکرار بازه A-B",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White
+                        )
+                        Text(
+                            text = when {
+                                abStart == null -> "در پخش، دکمهٔ تکرار را بزن تا نقطه A ثبت شود."
+                                abEnd == null -> "نقطه A ثبت شد؛ برای ثبت نقطه B دوباره بزن."
+                                else -> "تکرار بین ${formatDuration(abStart!!)} و ${formatDuration(abEnd!!)}"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.6f)
+                        )
+                    }
+                    if (abStart != null) {
+                        Text(
+                            text = "خاموش",
+                            color = Color(0xFF2DD4BF),
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    abStart = null
+                                    abEnd = null
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(16.dp))

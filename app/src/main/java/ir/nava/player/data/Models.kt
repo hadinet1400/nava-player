@@ -42,3 +42,49 @@ enum class SortOrder(val label: String) {
     NEWEST("تازه‌ترین"),
     DURATION("مدت زمان")
 }
+
+/** A direct media link the user typed in the built-in browser. */
+data class LinkEntry(
+    val url: String,
+    val title: String,
+    val kind: String
+) {
+    val isAudio: Boolean get() = kind == KIND_AUDIO
+
+    val kindLabel: String
+        get() = when (kind) {
+            KIND_AUDIO -> "صدا"
+            KIND_HLS -> "HLS"
+            KIND_DASH -> "DASH"
+            else -> "ویدیو"
+        }
+
+    companion object {
+        const val KIND_AUDIO = "audio"
+        const val KIND_VIDEO = "video"
+        const val KIND_HLS = "hls"
+        const val KIND_DASH = "dash"
+
+        private val audioExtensions = setOf(
+            "mp3", "m4a", "aac", "flac", "wav", "ogg", "oga", "opus", "amr", "wma", "mka", "weba"
+        )
+
+        fun detectKind(rawUrl: String): String {
+            val path = rawUrl.substringBefore('?').substringBefore('#').lowercase()
+            val ext = path.substringAfterLast('.', "")
+            return when {
+                ext == "m3u8" || path.contains(".m3u8") -> KIND_HLS
+                ext == "mpd" || path.contains(".mpd") -> KIND_DASH
+                ext in audioExtensions -> KIND_AUDIO
+                else -> KIND_VIDEO
+            }
+        }
+
+        fun titleFor(rawUrl: String): String {
+            val path = rawUrl.substringBefore('?').substringBefore('#')
+            val name = path.substringAfterLast('/').trim()
+            val clean = java.net.URLDecoder.decode(name, "UTF-8").ifBlank { rawUrl }
+            return clean
+        }
+    }
+}

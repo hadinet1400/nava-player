@@ -137,10 +137,61 @@ class LibraryStore(context: Context) {
 
     fun lastPlayedPosition(): Long = prefs.getLong(KEY_LAST_POS, 0L)
 
+    // ---------- direct links (browser) ----------
+
+    fun recentLinks(): List<LinkEntry> {
+        val raw = prefs.getString(KEY_LINKS, null) ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { i ->
+                val obj = array.optJSONObject(i) ?: return@mapNotNull null
+                val url = obj.optString("url")
+                if (url.isBlank()) null else LinkEntry(
+                    url = url,
+                    title = obj.optString("title").ifBlank { url },
+                    kind = obj.optString("kind", LinkEntry.KIND_VIDEO)
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun addRecentLink(entry: LinkEntry) {
+        val list = recentLinks().filterNot { it.url == entry.url }.toMutableList()
+        list.add(0, entry)
+        while (list.size > 30) list.removeAt(list.lastIndex)
+        val array = JSONArray()
+        list.forEach {
+            array.put(
+                JSONObject()
+                    .put("url", it.url)
+                    .put("title", it.title)
+                    .put("kind", it.kind)
+            )
+        }
+        prefs.edit().putString(KEY_LINKS, array.toString()).apply()
+    }
+
+    fun removeRecentLink(url: String) {
+        val array = JSONArray()
+        recentLinks().filterNot { it.url == url }.forEach {
+            array.put(
+                JSONObject()
+                    .put("url", it.url)
+                    .put("title", it.title)
+                    .put("kind", it.kind)
+            )
+        }
+        prefs.edit().putString(KEY_LINKS, array.toString()).apply()
+    }
+
+    fun clearRecentLinks() {
+        prefs.edit().putString(KEY_LINKS, "[]").apply()
+    }
+
     // ---------- preferences ----------
 
     var themeMode: Int
-        get() = prefs.getInt(KEY_THEME, THEME_DARK)
+        get() = prefs.getInt(KEY_THEME, THEME_SYSTEM)
         set(value) = prefs.edit().putInt(KEY_THEME, value).apply()
 
     var equalizerEnabled: Boolean
@@ -184,5 +235,6 @@ class LibraryStore(context: Context) {
         private const val KEY_SLEEP = "sleep_minutes"
         private const val KEY_LAST_VIDEO = "last_video"
         private const val KEY_LAST_VIDEO_POS = "last_video_pos"
+        private const val KEY_LINKS = "recent_links"
     }
 }

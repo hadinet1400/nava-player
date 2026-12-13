@@ -1,5 +1,6 @@
 package ir.nava.player.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,9 +42,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ir.nava.player.R
 import ir.nava.player.data.AudioTrack
 import ir.nava.player.data.Playlist
 import ir.nava.player.data.VideoItem
@@ -56,6 +59,7 @@ import ir.nava.player.ui.components.SectionHeader
 import ir.nava.player.ui.components.TrackActionsHost
 import ir.nava.player.ui.components.TrackRow
 import ir.nava.player.ui.components.VideoCard
+import ir.nava.player.ui.theme.NavaAurora
 import ir.nava.player.ui.theme.NavaColors
 
 @Composable
@@ -98,16 +102,22 @@ fun HomeScreen(
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_nava_logo),
+                    contentDescription = null,
+                    modifier = Modifier.size(48.dp)
+                )
+                Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "نوا",
+                            text = "نوا پلیر",
                             style = MaterialTheme.typography.headlineLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Spacer(Modifier.width(10.dp))
-                        GradientBadge("Nava")
+                        GradientBadge("Nava Player")
                     }
                     Text(
                         text = "همه‌چیز، یک پلیر",
@@ -125,12 +135,7 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 8.dp)
                         .clip(RoundedCornerShape(22.dp))
-                        .background(NavaColors.VioletDeep)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(Color(0xFF6D4AFF), Color(0xFF22D3EE))
-                            )
-                        )
+                        .background(NavaAurora)
                         .clickable {
                             player.setShuffle(true)
                             player.playTracks(tracks.shuffled(), 0)

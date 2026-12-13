@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ir.nava.player.data.AudioTrack
 import ir.nava.player.data.LibraryStore
+import ir.nava.player.data.LinkEntry
 import ir.nava.player.data.MediaStoreSource
 import ir.nava.player.data.Playlist
 import ir.nava.player.data.VideoItem
@@ -42,6 +43,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val _themeMode = MutableStateFlow(store.themeMode)
     val themeMode: StateFlow<Int> = _themeMode.asStateFlow()
 
+    private val _links = MutableStateFlow(store.recentLinks())
+    val links: StateFlow<List<LinkEntry>> = _links.asStateFlow()
+
     init {
         reloadUserData()
     }
@@ -64,6 +68,22 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         _favorites.value = store.favorites()
         _playlists.value = store.playlists()
         _history.value = store.history()
+        _links.value = store.recentLinks()
+    }
+
+    fun addLink(entry: LinkEntry) {
+        store.addRecentLink(entry)
+        _links.value = store.recentLinks()
+    }
+
+    fun removeLink(url: String) {
+        store.removeRecentLink(url)
+        _links.value = store.recentLinks()
+    }
+
+    fun clearLinks() {
+        store.clearRecentLinks()
+        _links.value = store.recentLinks()
     }
 
     fun toggleFavorite(id: Long) {
