@@ -49,11 +49,29 @@ class AppLock(context: Context) {
         return MessageDigest.isEqual(hash(pin, salt), expected)
     }
 
+    /**
+     * Failed attempts survive a restart, so force-stopping the app cannot be
+     * used to skip the cooldown after repeated wrong PINs.
+     */
+    var failedAttempts: Int
+        get() = prefs.getInt(KEY_FAILS, 0)
+        set(value) = prefs.edit().putInt(KEY_FAILS, value).apply()
+
+    var lockoutUntil: Long
+        get() = prefs.getLong(KEY_LOCKOUT, 0L)
+        set(value) = prefs.edit().putLong(KEY_LOCKOUT, value).apply()
+
+    fun resetFailures() {
+        prefs.edit().putInt(KEY_FAILS, 0).putLong(KEY_LOCKOUT, 0L).apply()
+    }
+
     fun clearPin() {
         prefs.edit()
             .remove(KEY_HASH)
             .remove(KEY_SALT)
             .putBoolean(KEY_ENABLED, false)
+            .putInt(KEY_FAILS, 0)
+            .putLong(KEY_LOCKOUT, 0L)
             .apply()
     }
 
@@ -69,5 +87,7 @@ class AppLock(context: Context) {
         private const val KEY_TIMEOUT = "lock_timeout"
         private const val KEY_HASH = "lock_hash"
         private const val KEY_SALT = "lock_salt"
+        private const val KEY_FAILS = "lock_fails"
+        private const val KEY_LOCKOUT = "lock_lockout"
     }
 }

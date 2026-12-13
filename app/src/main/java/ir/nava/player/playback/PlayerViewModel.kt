@@ -218,6 +218,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Pauses without forgetting the queue, used before a video starts. */
+    fun pause() {
+        controller?.pause()
+    }
+
     fun next() = controller?.seekToNextMediaItem()
 
     fun previous() {

@@ -67,6 +67,12 @@ import ir.nava.player.ui.screens.PlaylistScreen
 import ir.nava.player.ui.screens.PlayerStylesScreen
 import ir.nava.player.ui.screens.PrivacyPolicyScreen
 import ir.nava.player.ui.screens.SettingsScreen
+import ir.nava.player.ui.screens.settings.AboutSettingsScreen
+import ir.nava.player.ui.screens.settings.AppearanceSettingsScreen
+import ir.nava.player.ui.screens.settings.AudioSettingsScreen
+import ir.nava.player.ui.screens.settings.LibrarySettingsScreen
+import ir.nava.player.ui.screens.settings.PrivacySettingsScreen
+import ir.nava.player.ui.screens.settings.SecuritySettingsScreen
 import ir.nava.player.ui.screens.SongsScreen
 import ir.nava.player.ui.screens.VideosScreen
 import ir.nava.player.ui.video.VideoPlayerActivity
@@ -117,6 +123,12 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
         editorLauncher.launch(EditorActivity.intent(context, track))
     }
 
+    // Starting a video stops the music instead of playing both at once.
+    val openVideo: (ir.nava.player.data.VideoItem) -> Unit = { video ->
+        player.pause()
+        context.startActivity(VideoPlayerActivity.intent(context, video))
+    }
+
     if (!hasPermission) {
         PermissionScreen(
             onRequest = { permissionLauncher.launch(mediaPermissions()) },
@@ -131,7 +143,12 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
         return
     }
 
-    val showChrome = route != "player" && route != "styles"
+    // The player, the style gallery and every settings sub-page have their
+    // own header, so the tab bar and mini player step aside there.
+    val showChrome = route != "player" &&
+        route != "styles" &&
+        route != "privacy" &&
+        !route.startsWith("settings/")
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -152,15 +169,19 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
         bottomBar = {
             if (showChrome) {
                 Column {
-                    MiniPlayer(
-                        state = state,
-                        positionMs = position,
-                        onExpand = {
-                            navController.navigate("player") { launchSingleTop = true }
-                        },
-                        onPlayPause = { player.togglePlayPause() },
-                        onNext = { player.next() }
-                    )
+                    // The videos tab is for watching; the music mini player
+                    // would only get in the way there.
+                    if (route != "videos") {
+                        MiniPlayer(
+                            state = state,
+                            positionMs = position,
+                            onExpand = {
+                                navController.navigate("player") { launchSingleTop = true }
+                            },
+                            onPlayPause = { player.togglePlayPause() },
+                            onNext = { player.next() }
+                        )
+                    }
                     NavigationBar(
                         containerColor = MaterialTheme.colorScheme.surface,
                         tonalElevation = 0.dp,
@@ -207,9 +228,7 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
                     library = library,
                     player = player,
                     onOpenPlayer = { navController.navigate("player") { launchSingleTop = true } },
-                    onOpenVideo = { video ->
-                        context.startActivity(VideoPlayerActivity.intent(context, video))
-                    },
+                    onOpenVideo = openVideo,
                     onOpenPlaylist = { name ->
                         navController.navigate("playlist/${Uri.encode(name)}")
                     },
@@ -232,9 +251,7 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
             composable("videos") {
                 VideosScreen(
                     library = library,
-                    onOpenVideo = { video ->
-                        context.startActivity(VideoPlayerActivity.intent(context, video))
-                    }
+                    onOpenVideo = openVideo
                 )
             }
 
@@ -249,9 +266,47 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
             composable("settings") {
                 SettingsScreen(
                     library = library,
-                    onOpenPrivacy = { navController.navigate("privacy") },
+                    onOpenAppearance = { navController.navigate("settings/appearance") },
+                    onOpenAudio = { navController.navigate("settings/audio") },
+                    onOpenLibrary = { navController.navigate("settings/library") },
+                    onOpenSecurity = { navController.navigate("settings/security") },
+                    onOpenPrivacy = { navController.navigate("settings/privacy") },
+                    onOpenAbout = { navController.navigate("settings/about") }
+                )
+            }
+
+            composable("settings/appearance") {
+                AppearanceSettingsScreen(
+                    library = library,
+                    onBack = { navController.popBackStack() },
                     onOpenPlayerStyles = { navController.navigate("styles") }
                 )
+            }
+
+            composable("settings/audio") {
+                AudioSettingsScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable("settings/library") {
+                LibrarySettingsScreen(
+                    library = library,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            composable("settings/security") {
+                SecuritySettingsScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable("settings/privacy") {
+                PrivacySettingsScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenPolicy = { navController.navigate("privacy") }
+                )
+            }
+
+            composable("settings/about") {
+                AboutSettingsScreen(onBack = { navController.popBackStack() })
             }
 
             composable("privacy") {

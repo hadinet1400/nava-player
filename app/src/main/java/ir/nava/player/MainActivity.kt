@@ -19,6 +19,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import ir.nava.player.data.LibraryStore
 import ir.nava.player.playback.PlayerViewModel
 import ir.nava.player.security.AppLock
+import ir.nava.player.security.LockBus
 import ir.nava.player.ui.AppLockScreen
 import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.NavaRoot
@@ -49,6 +50,11 @@ class MainActivity : FragmentActivity() {
             }
             LaunchedEffect(dark) {
                 applySystemBars(isDark = dark)
+            }
+            LaunchedEffect(Unit) {
+                LockBus.requests.collect {
+                    if (lock.isEnabled) locked.value = true
+                }
             }
             NavaTheme(themeMode = themeMode, accentId = accentId) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
