@@ -1,0 +1,291 @@
+package ir.nava.player.playback
+
+import android.app.Application
+import android.content.ComponentName
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import ir.nava.player.data.AudioTrack
+import ir.nava.player.data.LibraryStore
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+data class PlayerUiState(
+    val connected: Boolean = false,
+    val isPlaying: Boolean = false,
+    val buffering: Boolean = false,
+    val title: String = "",
+    val artist: String = "",
+    val artworkUri: String? = null,
+    val mediaId: String? = null,
+    val durationMs: Long = 0L,
+    val shuffle: Boolean = false,
+    val repeatMode: Int = Player.REPEAT_MODE_OFF,
+    val speed: Float = 1f,
+    val hasNext: Boolean = false,
+    val hasPrevious: Boolean = false,
+    val queueSize: Int = 0
+) {
+    val hasMedia: Boolean get() = mediaId != null
+}
+
+/**
+ * Single source of truth for playback in the UI. Talks to [PlaybackService]
+ * through a MediaController, so the same state drives the mini player,
+ * the full player and the notification.
+ */
+class PlayerViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val context = app.applicationContext
+    private val store = LibraryStore(context)
+
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+    var controller: MediaController? = null
+        private set
+
+    private val _state = MutableStateFlow(PlayerUiState())
+    val state: StateFlow<PlayerUiState> = _state.asStateFlow()
+
+    private val _queue = MutableStateFlow<List<MediaItem>>(emptyList())
+    val queue: StateFlow<List<MediaItem>> = _queue.asStateFlow()
+
+    private val _sleepRemaining = MutableStateFlow(0)
+    val sleepRemaining: StateFlow<Int> = _sleepRemaining.asStateFlow()
+
+    private var sleepJob: Job? = null
+
+    private val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            refresh(player)
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            mediaItem?.mediaId?.toLongOrNull()?.let { store.recordPlayed(it) }
+            refresh(controller)
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!isPlaying) saveCurrentPosition()
+            refresh(controller)
+        }
+    }
+
+    init {
+        connect()
+        viewModelScope.launch {
+            while (isActive) {
+                delay(5_000)
+                if (controller?.isPlaying == true) saveCurrentPosition()
+            }
+        }
+    }
+
+    private fun connect() {
+        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        val future = MediaController.Builder(context, token).buildAsync()
+        controllerFuture = future
+        future.addListener({
+            runCatching {
+                val c = future.get()
+                controller = c
+                c.addListener(listener)
+                refresh(c)
+            }
+        }, ContextCompat.getMainExecutor(context))
+    }
+
+    private fun refresh(player: Player?) {
+        val c = player ?: controller
+        if (c == null) {
+            _state.value = PlayerUiState()
+            return
+        }
+        val metadata = c.currentMediaItem?.mediaMetadata
+        _state.value = PlayerUiState(
+            connected = true,
+            isPlaying = c.isPlaying,
+            buffering = c.playbackState == Player.STATE_BUFFERING,
+            title = metadata?.title?.toString().orEmpty(),
+            artist = metadata?.artist?.toString().orEmpty(),
+            artworkUri = metadata?.artworkUri?.toString(),
+            mediaId = c.currentMediaItem?.mediaId,
+            durationMs = c.duration.coerceAtLeast(0L),
+            shuffle = c.shuffleModeEnabled,
+            repeatMode = c.repeatMode,
+            speed = c.playbackParameters.speed,
+            hasNext = c.hasNextMediaItem(),
+            hasPrevious = c.hasPreviousMediaItem(),
+            queueSize = c.mediaItemCount
+        )
+        _queue.value = (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }
+    }
+
+    fun currentPosition(): Long = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+
+    // ---------- queue ----------
+
+    fun playTracks(tracks: List<AudioTrack>, startIndex: Int) {
+        val c = controller ?: return
+        if (tracks.isEmpty()) return
+        val index = startIndex.coerceIn(0, tracks.lastIndex)
+        val items = tracks.map { it.toMediaItem() }
+        c.setMediaItems(items, index, 0L)
+        val saved = store.positionFor(tracks[index].id)
+        if (saved > 5_000L && saved < tracks[index].durationMs - 4_000L) {
+            c.seekTo(index, saved)
+        }
+        c.prepare()
+        c.play()
+        store.recordPlayed(tracks[index].id)
+    }
+
+    fun playTrack(track: AudioTrack) = playTracks(listOf(track), 0)
+
+    fun playNext(track: AudioTrack) {
+        val c = controller ?: return
+        val insertIndex = (c.currentMediaItemIndex + 1).coerceAtMost(c.mediaItemCount)
+        c.addMediaItem(insertIndex, track.toMediaItem())
+        if (c.mediaItemCount == 1) {
+            c.prepare()
+            c.play()
+        }
+    }
+
+    fun addToQueue(track: AudioTrack) {
+        val c = controller ?: return
+        c.addMediaItem(track.toMediaItem())
+        if (!c.isPlaying && c.mediaItemCount == 1) {
+            c.prepare()
+            c.play()
+        }
+    }
+
+    fun playQueueItem(index: Int) {
+        val c = controller ?: return
+        if (index in 0 until c.mediaItemCount) {
+            c.seekTo(index, 0L)
+            c.prepare()
+            c.play()
+        }
+    }
+
+    fun removeQueueItem(index: Int) {
+        val c = controller ?: return
+        if (index in 0 until c.mediaItemCount) c.removeMediaItem(index)
+    }
+
+    // ---------- transport ----------
+
+    fun togglePlayPause() {
+        val c = controller ?: return
+        if (c.isPlaying) c.pause() else {
+            if (c.playbackState == Player.STATE_IDLE) c.prepare()
+            c.play()
+        }
+    }
+
+    fun next() = controller?.seekToNextMediaItem()
+
+    fun previous() {
+        val c = controller ?: return
+        if (c.currentPosition > 4_000L) c.seekTo(0L) else c.seekToPreviousMediaItem()
+    }
+
+    fun seekTo(positionMs: Long) = controller?.seekTo(positionMs.coerceAtLeast(0L))
+
+    fun seekBy(deltaMs: Long) {
+        val c = controller ?: return
+        val target = (c.currentPosition + deltaMs).coerceIn(0L, c.duration.coerceAtLeast(0L))
+        c.seekTo(target)
+    }
+
+    fun setShuffle(enabled: Boolean) {
+        controller?.shuffleModeEnabled = enabled
+        refresh(controller)
+    }
+
+    fun cycleRepeat() {
+        val c = controller ?: return
+        c.repeatMode = when (c.repeatMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
+        refresh(c)
+    }
+
+    fun setSpeed(speed: Float) {
+        controller?.setPlaybackSpeed(speed)
+        refresh(controller)
+    }
+
+    // ---------- sleep timer ----------
+
+    fun setSleepTimer(minutes: Int) {
+        sleepJob?.cancel()
+        if (minutes <= 0) {
+            _sleepRemaining.value = 0
+            store.sleepTimerMinutes = 0
+            return
+        }
+        store.sleepTimerMinutes = minutes
+        sleepJob = viewModelScope.launch {
+            var left = minutes * 60
+            while (left > 0 && isActive) {
+                _sleepRemaining.value = left
+                delay(1_000)
+                left--
+            }
+            controller?.pause()
+            _sleepRemaining.value = 0
+            store.sleepTimerMinutes = 0
+        }
+    }
+
+    // ---------- resume ----------
+
+    private fun saveCurrentPosition() {
+        val c = controller ?: return
+        val id = c.currentMediaItem?.mediaId?.toLongOrNull() ?: return
+        val pos = c.currentPosition
+        if (pos > 1_000L) store.savePosition(id, pos)
+    }
+
+    fun lastPlayedTrackId(): Long = store.lastPlayedId()
+
+    override fun onCleared() {
+        saveCurrentPosition()
+        controller?.removeListener(listener)
+        controllerFuture?.let { runCatching { MediaController.releaseFuture(it) } }
+        controllerFuture = null
+        controller = null
+        super.onCleared()
+    }
+
+    private fun AudioTrack.toMediaItem(): MediaItem =
+        MediaItem.Builder()
+            .setMediaId(id.toString())
+            .setUri(uri)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setArtist(artist)
+                    .setAlbumTitle(album)
+                    .setArtworkUri(artworkUri)
+                    .setIsBrowsable(false)
+                    .setIsPlayable(true)
+                    .build()
+            )
+            .build()
+}

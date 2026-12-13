@@ -1,0 +1,188 @@
+package ir.nava.player.data
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Small persistent store for user data that does not belong in MediaStore:
+ * favourites, playlists, play history, resume positions and preferences.
+ */
+class LibraryStore(context: Context) {
+
+    private val prefs =
+        context.applicationContext.getSharedPreferences("nava_library", Context.MODE_PRIVATE)
+
+    // ---------- favourites ----------
+
+    fun favorites(): Set<Long> =
+        prefs.getString(KEY_FAVORITES, "")
+            .orEmpty()
+            .split(',')
+            .mapNotNull { it.toLongOrNull() }
+            .toSet()
+
+    fun isFavorite(id: Long): Boolean = favorites().contains(id)
+
+    fun toggleFavorite(id: Long): Boolean {
+        val current = favorites().toMutableSet()
+        val added = if (current.contains(id)) {
+            current.remove(id)
+            false
+        } else {
+            current.add(id)
+            true
+        }
+        prefs.edit().putString(KEY_FAVORITES, current.joinToString(",")).apply()
+        return added
+    }
+
+    // ---------- playlists ----------
+
+    fun playlists(): List<Playlist> {
+        val raw = prefs.getString(KEY_PLAYLISTS, null) ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).map { i ->
+                val obj = array.getJSONObject(i)
+                val ids = obj.optJSONArray("ids") ?: JSONArray()
+                Playlist(
+                    name = obj.optString("name"),
+                    trackIds = (0 until ids.length()).mapNotNull { ids.optLong(it).takeIf { v -> v > 0 } }
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun savePlaylists(list: List<Playlist>) {
+        val array = JSONArray()
+        list.forEach { playlist ->
+            val obj = JSONObject()
+            obj.put("name", playlist.name)
+            val ids = JSONArray()
+            playlist.trackIds.forEach { ids.put(it) }
+            obj.put("ids", ids)
+            array.put(obj)
+        }
+        prefs.edit().putString(KEY_PLAYLISTS, array.toString()).apply()
+    }
+
+    fun createPlaylist(name: String): Boolean {
+        val clean = name.trim()
+        if (clean.isEmpty()) return false
+        val list = playlists().toMutableList()
+        if (list.any { it.name == clean }) return false
+        list.add(Playlist(clean, emptyList()))
+        savePlaylists(list)
+        return true
+    }
+
+    fun deletePlaylist(name: String) {
+        savePlaylists(playlists().filterNot { it.name == name })
+    }
+
+    fun addToPlaylist(name: String, trackId: Long): Boolean {
+        val list = playlists().toMutableList()
+        val index = list.indexOfFirst { it.name == name }
+        if (index < 0) return false
+        val playlist = list[index]
+        if (playlist.trackIds.contains(trackId)) return false
+        list[index] = playlist.copy(trackIds = playlist.trackIds + trackId)
+        savePlaylists(list)
+        return true
+    }
+
+    fun removeFromPlaylist(name: String, trackId: Long) {
+        val list = playlists().toMutableList()
+        val index = list.indexOfFirst { it.name == name }
+        if (index < 0) return
+        val playlist = list[index]
+        list[index] = playlist.copy(trackIds = playlist.trackIds.filterNot { it == trackId })
+        savePlaylists(list)
+    }
+
+    // ---------- history ----------
+
+    fun history(): List<Long> =
+        prefs.getString(KEY_HISTORY, "")
+            .orEmpty()
+            .split(',')
+            .mapNotNull { it.toLongOrNull() }
+
+    fun recordPlayed(id: Long) {
+        val list = history().toMutableList()
+        list.remove(id)
+        list.add(0, id)
+        while (list.size > 40) list.removeAt(list.lastIndex)
+        prefs.edit().putString(KEY_HISTORY, list.joinToString(",")).apply()
+    }
+
+    fun clearHistory() {
+        prefs.edit().putString(KEY_HISTORY, "").apply()
+    }
+
+    // ---------- resume ----------
+
+    fun savePosition(id: Long, positionMs: Long) {
+        prefs.edit()
+            .putLong(KEY_LAST_ID, id)
+            .putLong(KEY_LAST_POS, positionMs)
+            .putLong("pos_$id", positionMs)
+            .apply()
+    }
+
+    fun positionFor(id: Long): Long = prefs.getLong("pos_$id", 0L)
+
+    fun lastPlayedId(): Long = prefs.getLong(KEY_LAST_ID, -1L)
+
+    fun lastPlayedPosition(): Long = prefs.getLong(KEY_LAST_POS, 0L)
+
+    // ---------- preferences ----------
+
+    var themeMode: Int
+        get() = prefs.getInt(KEY_THEME, THEME_DARK)
+        set(value) = prefs.edit().putInt(KEY_THEME, value).apply()
+
+    var equalizerEnabled: Boolean
+        get() = prefs.getBoolean(KEY_EQ_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_EQ_ENABLED, value).apply()
+
+    var equalizerPreset: Int
+        get() = prefs.getInt(KEY_EQ_PRESET, -1)
+        set(value) = prefs.edit().putInt(KEY_EQ_PRESET, value).apply()
+
+    var equalizerBands: String
+        get() = prefs.getString(KEY_EQ_BANDS, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_EQ_BANDS, value).apply()
+
+    var sleepTimerMinutes: Int
+        get() = prefs.getInt(KEY_SLEEP, 0)
+        set(value) = prefs.edit().putInt(KEY_SLEEP, value).apply()
+
+    var lastVideoId: Long
+        get() = prefs.getLong(KEY_LAST_VIDEO, -1L)
+        set(value) = prefs.edit().putLong(KEY_LAST_VIDEO, value).apply()
+
+    var lastVideoPosition: Long
+        get() = prefs.getLong(KEY_LAST_VIDEO_POS, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_VIDEO_POS, value).apply()
+
+    companion object {
+        const val THEME_SYSTEM = 0
+        const val THEME_DARK = 1
+        const val THEME_LIGHT = 2
+
+        private const val KEY_FAVORITES = "favorites"
+        private const val KEY_PLAYLISTS = "playlists"
+        private const val KEY_HISTORY = "history"
+        private const val KEY_LAST_ID = "last_id"
+        private const val KEY_LAST_POS = "last_pos"
+        private const val KEY_THEME = "theme"
+        private const val KEY_EQ_ENABLED = "eq_enabled"
+        private const val KEY_EQ_PRESET = "eq_preset"
+        private const val KEY_EQ_BANDS = "eq_bands"
+        private const val KEY_SLEEP = "sleep_minutes"
+        private const val KEY_LAST_VIDEO = "last_video"
+        private const val KEY_LAST_VIDEO_POS = "last_video_pos"
+    }
+}
