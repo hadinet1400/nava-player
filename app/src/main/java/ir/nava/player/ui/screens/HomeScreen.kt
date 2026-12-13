@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,6 +55,8 @@ import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.components.AlbumArt
 import ir.nava.player.ui.components.EmptyState
 import ir.nava.player.ui.components.CountPill
+import ir.nava.player.ui.components.SheetOptionRow
+import ir.nava.player.ui.components.SheetTitle
 import ir.nava.player.ui.components.SectionHeader
 import ir.nava.player.ui.components.TrackActionsHost
 import ir.nava.player.ui.components.TrackRow
@@ -71,8 +74,7 @@ fun HomeScreen(
     onOpenEditor: (AudioTrack) -> Unit,
     onGoSongs: () -> Unit,
     onGoVideos: () -> Unit,
-    onGoBrowser: () -> Unit = {},
-    onGoPlaylists: () -> Unit = {}
+    onGoBrowser: () -> Unit = {}
 ) {
     val tracks by library.tracks.collectAsState()
     val videos by library.videos.collectAsState()
@@ -89,6 +91,7 @@ fun HomeScreen(
 
     var optionsTrack by remember { mutableStateOf<AudioTrack?>(null) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
+    var showPlaylistPicker by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
 
     LazyColumn(
@@ -385,7 +388,7 @@ fun HomeScreen(
                     title = "پلی‌لیست‌ها",
                     count = "${playlists.size}",
                     icon = Icons.Filled.QueueMusic,
-                    onClick = onGoPlaylists,
+                    onClick = { showPlaylistPicker = true },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -401,6 +404,52 @@ fun HomeScreen(
             onOpenPlayer = onOpenPlayer,
             onOpenEditor = onOpenEditor
         )
+    }
+
+    if (showPlaylistPicker) {
+        androidx.compose.material3.ModalBottomSheet(
+            onDismissRequest = { showPlaylistPicker = false },
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp)
+            ) {
+                SheetTitle(title = "پلی‌لیست‌ها")
+                if (playlists.isEmpty()) {
+                    Text(
+                        text = "هنوز پلی‌لیستی نساخته‌ای.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                playlists.forEach { playlist ->
+                    SheetOptionRow(
+                        label = playlist.name,
+                        selected = false,
+                        trailing = "${playlist.trackIds.size} آهنگ",
+                        onClick = {
+                            showPlaylistPicker = false
+                            onOpenPlaylist(playlist.name)
+                        }
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                SheetOptionRow(
+                    label = "ساختن پلی‌لیست جدید",
+                    selected = false,
+                    onClick = {
+                        showPlaylistPicker = false
+                        newPlaylistName = ""
+                        showCreatePlaylist = true
+                    }
+                )
+            }
+        }
     }
 
     if (showCreatePlaylist) {

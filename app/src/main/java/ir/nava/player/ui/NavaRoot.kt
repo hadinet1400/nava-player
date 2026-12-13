@@ -215,8 +215,7 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
                     onOpenEditor = openEditor,
                     onGoSongs = { navController.navigate("songs") },
                     onGoVideos = { navController.navigate("videos") },
-                    onGoBrowser = { navController.navigate("browser") },
-                    onGoPlaylists = { navController.navigate("settings") }
+                    onGoBrowser = { navController.navigate("browser") }
                 )
             }
 
