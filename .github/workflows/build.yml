@@ -6,6 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -25,9 +28,33 @@ jobs:
       - name: Build debug APK
         run: ./gradlew assembleDebug --no-daemon --stacktrace
 
-      - name: Upload APK
+      - name: Name the APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/nava-player.apk
+          ls -lh dist
+
+      - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: nava-player-debug
-          path: app/build/outputs/apk/debug/*.apk
+          path: dist/nava-player.apk
           if-no-files-found: error
+
+      # Direct download link that works without signing in:
+      # https://github.com/hadinet1400/nava-player/releases/download/latest/nava-player.apk
+      - name: Publish latest release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: نوا پلیر · Nava Player — آخرین بیلد
+          body: |
+            نسخهٔ نصب‌شدنی نوا پلیر.
+
+            دانلود مستقیم: https://github.com/hadinet1400/nava-player/releases/download/latest/nava-player.apk
+
+            برای نصب، اجازهٔ «نصب از منابع ناشناس» را برای مرورگر یا فایل‌منیجر فعال کن.
+          files: dist/nava-player.apk
+          make_latest: true
+          overwrite_files: true
