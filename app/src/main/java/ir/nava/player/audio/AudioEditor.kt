@@ -96,7 +96,7 @@ object AudioEditor {
                 var srcPos = 0.0
                 var outFrames = 0L
 
-                var step = speed
+                var step = speed.toDouble()
                 var gain = 10.0.pow(config.gainDb.toDouble() / 20.0).toFloat()
                 var fadeInFrames = 0L
                 var fadeOutFrames = 0L

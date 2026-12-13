@@ -187,7 +187,7 @@ class Mp3Sink(
 
     override fun finish() {
         if (filledFrames > 0) encodeBlock(filledFrames)
-        val flushSize = lame.lame_encode_flush(flags, mp3Buffer, mp3Buffer.size)
+        val flushSize = lame.lame_encode_flush(flags, mp3Buffer, 0, mp3Buffer.size)
         if (flushSize > 0) out.write(mp3Buffer, 0, flushSize)
         out.flush()
         out.close()
