@@ -76,6 +76,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import ir.nava.player.data.AudioTrack
@@ -112,6 +114,7 @@ fun PlayerScreen(
     var showEq by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
+    var showArt by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
 
@@ -216,7 +219,10 @@ fun PlayerScreen(
                         Brush.linearGradient(
                             listOf(Color(0xFF2A2140), Color(0xFF123240))
                         )
-                    ),
+                    )
+                    .clickable(enabled = !state.artworkUri.isNullOrBlank()) {
+                        showArt = true
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -428,6 +434,42 @@ fun PlayerScreen(
             }
 
             Spacer(Modifier.weight(0.7f))
+        }
+    }
+
+    if (showArt && !state.artworkUri.isNullOrBlank()) {
+        Dialog(
+            onDismissRequest = { showArt = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.94f))
+                .clickable { showArt = false }
+                .padding(20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current)
+                    .data(state.artworkUri)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = "کاور آلبوم",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth()
+            )
+            IconButton(
+                onClick = { showArt = false },
+                modifier = Modifier.align(Alignment.TopEnd)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.ExpandMore,
+                    contentDescription = "بستن کاور",
+                    tint = Color.White
+                )
+            }
+        }
         }
     }
 

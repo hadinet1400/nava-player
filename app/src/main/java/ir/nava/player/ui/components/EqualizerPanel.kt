@@ -245,7 +245,7 @@ private fun BandColumn(
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.width(52.dp)
+        modifier = Modifier.width(58.dp)
     ) {
         Text(
             text = formatLevel(value),
@@ -256,7 +256,7 @@ private fun BandColumn(
         Box(
             modifier = Modifier
                 .height(150.dp)
-                .width(44.dp),
+                .width(52.dp),
             contentAlignment = Alignment.Center
         ) {
             Slider(
