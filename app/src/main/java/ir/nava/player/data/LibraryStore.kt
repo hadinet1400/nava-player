@@ -210,6 +210,14 @@ class LibraryStore(context: Context) {
         get() = prefs.getInt(KEY_THEME, THEME_SYSTEM)
         set(value) = prefs.edit().putInt(KEY_THEME, value).apply()
 
+    var exportFormat: String
+        get() = prefs.getString(KEY_EXPORT_FORMAT, "mp3").orEmpty().ifBlank { "mp3" }
+        set(value) = prefs.edit().putString(KEY_EXPORT_FORMAT, value).apply()
+
+    var exportBitrate: Int
+        get() = prefs.getInt(KEY_EXPORT_BITRATE, 192)
+        set(value) = prefs.edit().putInt(KEY_EXPORT_BITRATE, value).apply()
+
     var accentId: String
         get() = prefs.getString(KEY_ACCENT, "blue").orEmpty().ifBlank { "blue" }
         set(value) = prefs.edit().putString(KEY_ACCENT, value).apply()
@@ -269,6 +277,8 @@ class LibraryStore(context: Context) {
         private const val KEY_LAST_VIDEO_POS = "last_video_pos"
         private const val KEY_LINKS = "recent_links"
         private const val KEY_ACCENT = "accent_theme"
+        private const val KEY_EXPORT_FORMAT = "export_format"
+        private const val KEY_EXPORT_BITRATE = "export_bitrate"
         private const val KEY_BASS = "fx_bass"
         private const val KEY_VIRTUALIZER = "fx_virtualizer"
         private const val KEY_LOUDNESS = "fx_loudness"

@@ -131,6 +131,10 @@ class EditorActivity : ComponentActivity() {
             ) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     EditorScreen(
+                        initialFormat = OutputFormat.fromId(
+                            ir.nava.player.data.LibraryStore(this).exportFormat
+                        ),
+                        initialBitrate = ir.nava.player.data.LibraryStore(this).exportBitrate,
                         title = trackTitle,
                         durationMs = initialDuration,
                         exo = exo,
@@ -163,6 +167,9 @@ class EditorActivity : ComponentActivity() {
     private fun startExport(config: EditConfig) {
         if (exporting.value) return
         exporting.value = true
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        ir.nava.player.data.LibraryStore(this).exportFormat = config.format.id
+        ir.nava.player.data.LibraryStore(this).exportBitrate = config.bitrateKbps
         progress.value = 0f
         statusMessage.value = null
         exportDone.value = false
@@ -195,6 +202,7 @@ class EditorActivity : ComponentActivity() {
             }
             exporting.value = false
             progress.value = 0f
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 
@@ -266,6 +274,8 @@ class EditorActivity : ComponentActivity() {
 
 @Composable
 private fun EditorScreen(
+    initialFormat: OutputFormat,
+    initialBitrate: Int,
     title: String,
     durationMs: Long,
     exo: ExoPlayer,
@@ -286,8 +296,8 @@ private fun EditorScreen(
     var fadeOutSec by remember { mutableFloatStateOf(0f) }
     var gainDb by remember { mutableFloatStateOf(0f) }
     var speed by remember { mutableFloatStateOf(1f) }
-    var format by remember { mutableStateOf(OutputFormat.MP3) }
-    var bitrate by remember { mutableIntStateOf(192) }
+    var format by remember { mutableStateOf(initialFormat) }
+    var bitrate by remember { mutableIntStateOf(initialBitrate) }
 
     LaunchedEffect(Unit) {
         while (true) {
