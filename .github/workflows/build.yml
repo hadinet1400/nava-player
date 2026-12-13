@@ -28,26 +28,15 @@ jobs:
       - name: Build signed release APK
         run: ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
 
-      - name: Publish build log on failure
-        if: failure()
-        run: |
-          {
-            echo "=== build failed for ${GITHUB_SHA} ==="
-            grep -nE "^e: |error:|What went wrong|FAILURE:|Caused by:|Execution failed|> Task .* FAILED" build.log | head -300 || true
-            echo "=== tail ==="
-            tail -80 build.log || true
-          } > ci-error.txt
-          git config user.name "nava-ci"
-          git config user.email "ci@nava.local"
-          git checkout -B ci-log
-          git add -f ci-error.txt
-          git commit -m "CI error log for ${GITHUB_SHA}" || true
-          git push -f origin ci-log
-
       - name: Name the APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/nava-player.apk
+          echo "--- output tree ---"
+          find app/build/outputs -name '*.apk' -print || true
+          apk=$(find app/build/outputs/apk -name '*.apk' | head -1)
+          echo "selected: $apk"
+          test -n "$apk"
+          cp "$apk" dist/nava-player.apk
           ls -lh dist
 
       - name: Upload build artifact
@@ -74,3 +63,21 @@ jobs:
           files: dist/nava-player.apk
           make_latest: true
           overwrite_files: true
+
+      - name: Publish build log on failure
+        if: failure()
+        run: |
+          {
+            echo "=== build failed for ${GITHUB_SHA} ==="
+            grep -nE "^e: |error:|What went wrong|FAILURE:|Caused by:|Execution failed|> Task .* FAILED" build.log | head -300 || true
+            echo "=== outputs ==="
+            find app/build/outputs -maxdepth 4 -type f | head -50 || true
+            echo "=== tail ==="
+            tail -60 build.log || true
+          } > ci-error.txt
+          git config user.name "nava-ci"
+          git config user.email "ci@nava.local"
+          git checkout -B ci-log
+          git add -f ci-error.txt
+          git commit -m "CI error log for ${GITHUB_SHA}" || true
+          git push -f origin ci-log
