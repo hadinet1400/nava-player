@@ -13,3 +13,9 @@
 
 # Coroutines
 -dontwarn kotlinx.coroutines.**
+
+# jump3r (pure-Java LAME MP3 encoder)
+-keep class de.sciss.jump3r.** { *; }
+-dontwarn de.sciss.jump3r.**
+# The library ships an optional javax.sound wrapper Android does not have.
+-dontwarn javax.sound.**

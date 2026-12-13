@@ -51,6 +51,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,10 +73,14 @@ import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import ir.nava.player.audio.AudioEditor
 import ir.nava.player.audio.EditConfig
+import ir.nava.player.audio.OutputFormat
+import ir.nava.player.audio.SupportedBitrates
+import ir.nava.player.audio.estimateBytes
 import ir.nava.player.data.AudioTrack
 import ir.nava.player.ui.theme.NavaColors
 import ir.nava.player.ui.theme.NavaTheme
 import ir.nava.player.util.formatDuration
+import ir.nava.player.util.formatSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -164,16 +169,21 @@ class EditorActivity : ComponentActivity() {
         runCatching { exo.pause() }
 
         lifecycleScope.launch {
-            val tempFile = File(cacheDir, "nava_export_${System.currentTimeMillis()}.wav")
+            val tempFile = File(
+                cacheDir,
+                "nava_export_${System.currentTimeMillis()}.${config.format.extension}"
+            )
             val result = withContext(Dispatchers.IO) {
                 AudioEditor.export(this@EditorActivity, sourceUri, tempFile, config) { p ->
                     progress.value = p
                 }
             }
             if (result.isSuccess) {
-                val saved = withContext(Dispatchers.IO) { publish(tempFile) }
+                val saved = withContext(Dispatchers.IO) {
+                    publish(tempFile, config.format)
+                }
                 if (saved != null) {
-                    statusMessage.value = "فایل جدید ذخیره شد: Music/Nava"
+                    statusMessage.value = "فایل ${config.format.label} ذخیره شد: Music/Nava"
                     exportDone.value = true
                     setResult(RESULT_OK)
                 } else {
@@ -188,12 +198,12 @@ class EditorActivity : ComponentActivity() {
         }
     }
 
-    private fun publish(tempFile: File): Uri? {
-        val displayName = buildFileName()
+    private fun publish(tempFile: File, format: OutputFormat): Uri? {
+        val displayName = buildFileName(format)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
-                put(MediaStore.Audio.Media.MIME_TYPE, "audio/wav")
+                put(MediaStore.Audio.Media.MIME_TYPE, format.mimeType)
                 put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/Nava")
                 put(MediaStore.Audio.Media.IS_PENDING, 1)
             }
@@ -225,7 +235,7 @@ class EditorActivity : ComponentActivity() {
             MediaScannerConnection.scanFile(
                 this,
                 arrayOf(dest.absolutePath),
-                arrayOf("audio/wav"),
+                arrayOf(format.mimeType),
                 null
             )
             tempFile.delete()
@@ -233,10 +243,11 @@ class EditorActivity : ComponentActivity() {
         }.getOrNull()
     }
 
-    private fun buildFileName(): String {
+    private fun buildFileName(format: OutputFormat): String {
         val safe = trackTitle.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(50)
         val base = safe.ifBlank { "nava" }
-        return "$base-edited-${System.currentTimeMillis() / 1000}.wav"
+        val tag = if (format.lossless) "" else ""
+        return "$base-edited$tag-${System.currentTimeMillis() / 1000}.${format.extension}"
     }
 
     companion object {
@@ -275,6 +286,8 @@ private fun EditorScreen(
     var fadeOutSec by remember { mutableFloatStateOf(0f) }
     var gainDb by remember { mutableFloatStateOf(0f) }
     var speed by remember { mutableFloatStateOf(1f) }
+    var format by remember { mutableStateOf(OutputFormat.MP3) }
+    var bitrate by remember { mutableIntStateOf(192) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -300,7 +313,7 @@ private fun EditorScreen(
     val startMs = range.start.toLong()
     val endMs = range.endInclusive.toLong()
     val outputDuration = ((endMs - startMs).coerceAtLeast(0L) / speed).toLong()
-    val estimatedBytes = ((endMs - startMs).coerceAtLeast(0L) / 1000.0 * 44100 * 4 / speed).toLong()
+    val estimatedBytes = estimateBytes(outputDuration, format, bitrate, 44100, 2)
 
     Column(
         modifier = Modifier
@@ -447,6 +460,72 @@ private fun EditorScreen(
         Spacer(Modifier.height(12.dp))
 
         EditorCard {
+            Text(
+                text = "فرمت خروجی",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "MP3 برای اشتراک‌گذاری سریع، M4A کوچک‌تر و با کیفیت خوب، WAV بدون افت کیفیت.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutputFormat.entries.forEach { option ->
+                    FilterChip(
+                        selected = format == option,
+                        onClick = { format = option },
+                        label = { Text(option.label) }
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "کیفیت (بیت‌ریت)",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (format.lossless) {
+                    Text(
+                        text = "WAV فشرده نمی‌شود و بیت‌ریت ندارد؛ بهترین کیفیت را دارد.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    SupportedBitrates.forEach { option ->
+                        FilterChip(
+                            selected = bitrate == option,
+                            onClick = { bitrate = option },
+                            label = {
+                                Text(
+                                    when (option) {
+                                        128 -> "۱۲۸ kbps · سبک"
+                                        192 -> "۱۹۲ kbps · متعادل"
+                                        else -> "۳۲۰ kbps · کیفیت بالا"
+                                    }
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+            if (format == OutputFormat.MP3) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "تبدیل به MP3 روی خود گوشی انجام می‌شود و کمی زمان می‌برد؛ تا پایان، برنامه را باز نگه دار.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        EditorCard {
             Text("سرعت", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(4.dp))
             Text(
@@ -491,7 +570,7 @@ private fun EditorScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "حدود ${estimatedBytes / (1024 * 1024)} مگابایت",
+                text = "حدود ${formatSize(estimatedBytes)}",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -522,7 +601,9 @@ private fun EditorScreen(
                             fadeInMs = (fadeInSec * 1000).toLong(),
                             fadeOutMs = (fadeOutSec * 1000).toLong(),
                             gainDb = gainDb,
-                            speed = speed
+                            speed = speed,
+                            format = format,
+                            bitrateKbps = bitrate
                         )
                     )
                 },
@@ -532,7 +613,14 @@ private fun EditorScreen(
                     .fillMaxWidth()
                     .height(52.dp)
             ) {
-                Text("ساختن فایل جدید", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = if (format.lossless) {
+                        "ساختن فایل ${format.label}"
+                    } else {
+                        "ساختن فایل ${format.label} · $bitrate kbps"
+                    },
+                    style = MaterialTheme.typography.titleSmall
+                )
             }
         }
 
