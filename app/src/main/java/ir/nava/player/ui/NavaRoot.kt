@@ -64,6 +64,7 @@ import ir.nava.player.ui.screens.BrowserScreen
 import ir.nava.player.ui.screens.HomeScreen
 import ir.nava.player.ui.screens.PlayerScreen
 import ir.nava.player.ui.screens.PlaylistScreen
+import ir.nava.player.ui.screens.PlayerStylesScreen
 import ir.nava.player.ui.screens.PrivacyPolicyScreen
 import ir.nava.player.ui.screens.SettingsScreen
 import ir.nava.player.ui.screens.SongsScreen
@@ -248,12 +249,23 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
             composable("settings") {
                 SettingsScreen(
                     library = library,
-                    onOpenPrivacy = { navController.navigate("privacy") }
+                    onOpenPrivacy = { navController.navigate("privacy") },
+                    onOpenPlayerStyles = { navController.navigate("styles") }
                 )
             }
 
             composable("privacy") {
                 PrivacyPolicyScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable("styles") {
+                val styleId by library.playerStyle.collectAsState()
+                PlayerStylesScreen(
+                    currentStyleId = styleId,
+                    accent = MaterialTheme.colorScheme.primary,
+                    onSelect = { library.setPlayerStyle(it) },
+                    onBack = { navController.popBackStack() }
+                )
             }
 
             composable("playlist/{name}") { entry ->

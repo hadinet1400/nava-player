@@ -71,7 +71,11 @@ import ir.nava.player.ui.theme.NavaColors
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(library: LibraryViewModel, onOpenPrivacy: () -> Unit = {}) {
+fun SettingsScreen(
+    library: LibraryViewModel,
+    onOpenPrivacy: () -> Unit = {},
+    onOpenPlayerStyles: () -> Unit = {}
+) {
     val context = LocalContext.current
     val themeMode by library.themeMode.collectAsState()
     val accentId by library.accentId.collectAsState()
@@ -188,13 +192,12 @@ fun SettingsScreen(library: LibraryViewModel, onOpenPrivacy: () -> Unit = {}) {
                 fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(8.dp))
-            PlayerStyle.entries.forEach { option ->
-                SheetOptionRow(
-                    label = option.label,
-                    selected = playerStyleId == option.id,
-                    onClick = { library.setPlayerStyle(option.id) }
-                )
-            }
+            SheetOptionRow(
+                label = PlayerStyle.fromId(playerStyleId).label,
+                selected = true,
+                trailing = "تغییر سبک",
+                onClick = onOpenPlayerStyles
+            )
             Spacer(Modifier.height(4.dp))
             Text(
                 text = PlayerStyle.fromId(playerStyleId).description,

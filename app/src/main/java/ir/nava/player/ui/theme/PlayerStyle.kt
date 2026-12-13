@@ -6,21 +6,23 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Visual skins for the full-screen music player. The user picks one in
- * settings and the player rearranges its cover, background and controls.
+ * Visual skins for the full-screen music player. Each one changes the
+ * backdrop, the cover treatment and the shape of the controls, the way
+ * MIUI-style player themes do.
  */
 enum class PlayerStyle(
     val id: Int,
     val label: String,
     val description: String
 ) {
-    GLASS(0, "شیشه‌ای", "کاور گرد با پس‌زمینهٔ محو و کنترل‌های شیشه‌ای"),
-    MINIMAL(1, "مینیمال", "کاور مربع، فضای خالی زیاد و کنترل‌های ساده"),
-    CINEMATIC(2, "سینمایی", "کاور تمام‌عرض با سایهٔ تیره و کنترل‌های روی تصویر");
+    GLOW(0, "نورانی", "کاور گرد با هالهٔ نرم و پس‌زمینهٔ رنگارنگ"),
+    VINYL(1, "وینیل", "کاور به شکل صفحهٔ گرام با پس‌زمینهٔ تیره"),
+    CASSETTE(2, "نوار کاست", "قاب کاست با نوار رنگی وسط و کنترل‌های ساده"),
+    COMPACT(3, "CD", "کاور دایره‌ای براق با حلقهٔ نور و فضای تیره");
 
     companion object {
         fun fromId(id: Int): PlayerStyle =
-            entries.firstOrNull { it.id == id } ?: GLASS
+            entries.firstOrNull { it.id == id } ?: GLOW
     }
 }
 
@@ -28,36 +30,73 @@ enum class PlayerStyle(
 data class PlayerLayout(
     val coverWidthFraction: Float,
     val coverCorner: Dp,
+    val circularCover: Boolean,
     val blurBackground: Boolean,
     val scrimAlpha: Float,
-    val showGradientWash: Boolean
+    val showVinylRings: Boolean,
+    val showCassetteFrame: Boolean
 )
 
 fun layoutFor(style: PlayerStyle): PlayerLayout = when (style) {
-    PlayerStyle.GLASS -> PlayerLayout(
+    PlayerStyle.GLOW -> PlayerLayout(
         coverWidthFraction = 0.76f,
         coverCorner = 26.dp,
+        circularCover = false,
         blurBackground = true,
         scrimAlpha = 0.45f,
-        showGradientWash = true
+        showVinylRings = false,
+        showCassetteFrame = false
     )
-    PlayerStyle.MINIMAL -> PlayerLayout(
-        coverWidthFraction = 0.66f,
-        coverCorner = 8.dp,
+    PlayerStyle.VINYL -> PlayerLayout(
+        coverWidthFraction = 0.72f,
+        coverCorner = 50.dp,
+        circularCover = true,
         blurBackground = false,
-        scrimAlpha = 0f,
-        showGradientWash = false
-    )
-    PlayerStyle.CINEMATIC -> PlayerLayout(
-        coverWidthFraction = 0.92f,
-        coverCorner = 18.dp,
-        blurBackground = true,
         scrimAlpha = 0.72f,
-        showGradientWash = false
+        showVinylRings = true,
+        showCassetteFrame = false
+    )
+    PlayerStyle.CASSETTE -> PlayerLayout(
+        coverWidthFraction = 0.78f,
+        coverCorner = 18.dp,
+        circularCover = false,
+        blurBackground = false,
+        scrimAlpha = 0.6f,
+        showVinylRings = false,
+        showCassetteFrame = true
+    )
+    PlayerStyle.COMPACT -> PlayerLayout(
+        coverWidthFraction = 0.66f,
+        coverCorner = 50.dp,
+        circularCover = true,
+        blurBackground = true,
+        scrimAlpha = 0.8f,
+        showVinylRings = false,
+        showCassetteFrame = false
     )
 }
 
-/** Background brush for the cinematic skin, which reads like a movie poster. */
-fun cinematicBackdrop(): Brush = Brush.verticalGradient(
-    listOf(Color(0xFF11131A), Color(0xFF05070A), Color(0xFF000000))
+/** Deep backdrop used by the dark skins. */
+fun darkBackdrop(): Brush = Brush.verticalGradient(
+    listOf(Color(0xFF14161C), Color(0xFF0A0C10), Color(0xFF050608))
 )
+
+/** Backdrop for the cassette skin: soft charcoal with a warm bottom. */
+fun cassetteBackdrop(): Brush = Brush.verticalGradient(
+    listOf(Color(0xFF1B1D22), Color(0xFF15171C), Color(0xFF101216))
+)
+
+/** Backdrop for the bright glow skin, tinted by the current accent. */
+fun glowBackdrop(accent: Color, background: Color): Brush = Brush.verticalGradient(
+    listOf(accent.copy(alpha = 0.30f), background, background)
+)
+
+fun backdropFor(
+    style: PlayerStyle,
+    accent: Color,
+    background: Color
+): Brush = when (style) {
+    PlayerStyle.GLOW -> glowBackdrop(accent, background)
+    PlayerStyle.VINYL, PlayerStyle.COMPACT -> darkBackdrop()
+    PlayerStyle.CASSETTE -> cassetteBackdrop()
+}

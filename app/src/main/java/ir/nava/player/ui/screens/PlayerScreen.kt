@@ -92,8 +92,9 @@ import ir.nava.player.ui.components.SheetOptionRow
 import ir.nava.player.ui.components.SheetTitle
 import ir.nava.player.ui.components.rememberPlaybackPosition
 import ir.nava.player.ui.theme.LocalNavaGradient
+import ir.nava.player.ui.screens.PlayerStylesScreen
 import ir.nava.player.ui.theme.PlayerStyle
-import ir.nava.player.ui.theme.cinematicBackdrop
+import ir.nava.player.ui.theme.backdropFor
 import ir.nava.player.ui.theme.layoutFor
 import ir.nava.player.ui.theme.NavaColors
 import ir.nava.player.util.formatDuration
@@ -115,6 +116,7 @@ fun PlayerScreen(
     val styleId by library.playerStyle.collectAsState()
     val style = PlayerStyle.fromId(styleId)
     val layout = layoutFor(style)
+    val coverShape = if (layout.circularCover) CircleShape else RoundedCornerShape(layout.coverCorner)
     val currentId = state.mediaId?.toLongOrNull()
     val allTracks by library.tracks.collectAsState()
     val currentTrack = remember(allTracks, currentId) {
@@ -128,6 +130,7 @@ fun PlayerScreen(
     var showMore by remember { mutableStateOf(false) }
     var showArt by remember { mutableStateOf(false) }
     var coverMessage by remember { mutableStateOf<String?>(null) }
+    var showStyles by remember { mutableStateOf(false) }
 
     val coverPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
@@ -140,7 +143,25 @@ fun PlayerScreen(
     }
 
     LaunchedEffect(coverMessage) {
-        if (coverMessage != null) {
+        if (showStyles) {
+        ModalBottomSheet(
+            onDismissRequest = { showStyles = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.background
+        ) {
+            PlayerStylesScreen(
+                currentStyleId = styleId,
+                accent = MaterialTheme.colorScheme.primary,
+                onSelect = { id ->
+                    library.setPlayerStyle(id)
+                    showStyles = false
+                },
+                onBack = { showStyles = false }
+            )
+        }
+    }
+
+    if (coverMessage != null) {
             kotlinx.coroutines.delay(2_000)
             coverMessage = null
         }
@@ -151,17 +172,11 @@ fun PlayerScreen(
     BackHandler(onBack = onBack)
 
     val bgColor = MaterialTheme.colorScheme.background
-    val backdrop = when (style) {
-        PlayerStyle.CINEMATIC -> cinematicBackdrop()
-        PlayerStyle.MINIMAL -> Brush.verticalGradient(listOf(bgColor, bgColor))
-        else -> Brush.verticalGradient(
-            listOf(
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                bgColor,
-                bgColor
-            )
-        )
-    }
+    val backdrop = backdropFor(
+        style = style,
+        accent = MaterialTheme.colorScheme.primary,
+        background = bgColor
+    )
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -174,10 +189,10 @@ fun PlayerScreen(
                     .build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                alpha = if (style == PlayerStyle.CINEMATIC) 0.4f else 0.22f,
+                alpha = if (layout.circularCover) 0.32f else 0.22f,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(if (style == PlayerStyle.CINEMATIC) 40.dp else 70.dp)
+                    .blur(if (layout.circularCover) 45.dp else 70.dp)
             )
             Box(
                 modifier = Modifier
@@ -230,23 +245,10 @@ fun PlayerScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                IconButton(
-                    onClick = {
-                        if (currentTrack == null) {
-                            coverMessage = "اول یک آهنگ پخش کن."
-                        } else {
-                            coverPicker.launch(
-                                androidx.activity.result.PickVisualMediaRequest(
-                                    androidx.activity.result.contract.ActivityResultContracts
-                                        .PickVisualMedia.ImageOnly
-                                )
-                            )
-                        }
-                    }
-                ) {
+                IconButton(onClick = { showStyles = true }) {
                     Icon(
                         imageVector = Icons.Filled.Checkroom,
-                        contentDescription = "تغییر کاور",
+                        contentDescription = "سبک‌های پخش",
                         tint = MaterialTheme.colorScheme.onBackground
                     )
                 }
@@ -266,11 +268,8 @@ fun PlayerScreen(
                     .fillMaxWidth(layout.coverWidthFraction)
                     .aspectRatio(1f)
                     .align(Alignment.CenterHorizontally)
-                    .shadow(
-                        if (style == PlayerStyle.MINIMAL) 4.dp else 28.dp,
-                        RoundedCornerShape(layout.coverCorner)
-                    )
-                    .clip(RoundedCornerShape(layout.coverCorner))
+                    .shadow(28.dp, coverShape)
+                    .clip(coverShape)
                     .background(
                         Brush.linearGradient(
                             listOf(Color(0xFF2A2140), Color(0xFF123240))
@@ -297,37 +296,6 @@ fun PlayerScreen(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
-                } else {
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(12.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.Black.copy(alpha = 0.45f))
-                            .clickable(enabled = currentTrack != null) {
-                                coverPicker.launch(
-                                    androidx.activity.result.PickVisualMediaRequest(
-                                        androidx.activity.result.contract.ActivityResultContracts
-                                            .PickVisualMedia.ImageOnly
-                                    )
-                                )
-                            }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Checkroom,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "افزودن کاور",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White
-                        )
-                    }
                 }
             }
 
