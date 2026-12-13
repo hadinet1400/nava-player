@@ -52,6 +52,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val _accentId = MutableStateFlow(store.accentId)
     val accentId: StateFlow<String> = _accentId.asStateFlow()
 
+    private val _playerStyle = MutableStateFlow(store.playerStyle)
+    val playerStyle: StateFlow<Int> = _playerStyle.asStateFlow()
+
     private val _links = MutableStateFlow(store.recentLinks())
     val links: StateFlow<List<LinkEntry>> = _links.asStateFlow()
 
@@ -134,6 +137,11 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun setTheme(mode: Int) {
         store.themeMode = mode
         _themeMode.value = mode
+    }
+
+    fun setPlayerStyle(style: Int) {
+        store.playerStyle = style
+        _playerStyle.value = style
     }
 
     fun setAccent(id: String) {

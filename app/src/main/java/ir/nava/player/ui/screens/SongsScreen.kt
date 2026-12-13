@@ -39,6 +39,7 @@ import ir.nava.player.data.SortOrder
 import ir.nava.player.playback.PlayerViewModel
 import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.components.EmptyState
+import ir.nava.player.ui.components.NavaSearchField
 import ir.nava.player.ui.components.TrackActionsHost
 import ir.nava.player.ui.components.TrackRow
 
@@ -76,34 +77,13 @@ fun SongsScreen(
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("جستجوی آهنگ، خواننده یا آلبوم") },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Filled.Search,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent
-                ),
-                modifier = Modifier.weight(1f)
-            )
-        }
+        NavaSearchField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = "جستجوی آهنگ، خواننده یا آلبوم",
+            onClear = { query = "" },
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+        )
 
         Row(
             modifier = Modifier

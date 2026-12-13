@@ -86,8 +86,13 @@ import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.components.AlbumArt
 import ir.nava.player.ui.components.EqualizerPanel
 import ir.nava.player.ui.components.PlayerOptionsSheet
+import ir.nava.player.ui.components.SheetOptionRow
+import ir.nava.player.ui.components.SheetTitle
 import ir.nava.player.ui.components.rememberPlaybackPosition
 import ir.nava.player.ui.theme.LocalNavaGradient
+import ir.nava.player.ui.theme.PlayerStyle
+import ir.nava.player.ui.theme.cinematicBackdrop
+import ir.nava.player.ui.theme.layoutFor
 import ir.nava.player.ui.theme.NavaColors
 import ir.nava.player.util.formatDuration
 import ir.nava.player.util.formatSpeed
@@ -105,6 +110,9 @@ fun PlayerScreen(
     val sleepRemaining by player.sleepRemaining.collectAsState()
     val favorites by library.favorites.collectAsState()
     val queue by player.queue.collectAsState()
+    val styleId by library.playerStyle.collectAsState()
+    val style = PlayerStyle.fromId(styleId)
+    val layout = layoutFor(style)
     val currentId = state.mediaId?.toLongOrNull()
     val allTracks by library.tracks.collectAsState()
     val currentTrack = remember(allTracks, currentId) {
@@ -123,30 +131,33 @@ fun PlayerScreen(
     BackHandler(onBack = onBack)
 
     val bgColor = MaterialTheme.colorScheme.background
+    val backdrop = when (style) {
+        PlayerStyle.CINEMATIC -> cinematicBackdrop()
+        PlayerStyle.MINIMAL -> Brush.verticalGradient(listOf(bgColor, bgColor))
+        else -> Brush.verticalGradient(
+            listOf(
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                bgColor,
+                bgColor
+            )
+        )
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                        bgColor,
-                        bgColor
-                    )
-                )
-            )
+            .background(backdrop)
     ) {
-        if (!state.artworkUri.isNullOrBlank()) {
+        if (layout.blurBackground && !state.artworkUri.isNullOrBlank()) {
             AsyncImage(
                 model = ImageRequest.Builder(LocalContext.current)
                     .data(state.artworkUri)
                     .build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                alpha = 0.22f,
+                alpha = if (style == PlayerStyle.CINEMATIC) 0.4f else 0.22f,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(70.dp)
+                    .blur(if (style == PlayerStyle.CINEMATIC) 40.dp else 70.dp)
             )
             Box(
                 modifier = Modifier
@@ -154,8 +165,8 @@ fun PlayerScreen(
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                bgColor.copy(alpha = 0.45f),
-                                bgColor.copy(alpha = 0.88f),
+                                bgColor.copy(alpha = layout.scrimAlpha),
+                                bgColor.copy(alpha = (layout.scrimAlpha + 0.4f).coerceAtMost(0.95f)),
                                 bgColor
                             )
                         )
@@ -212,11 +223,14 @@ fun PlayerScreen(
 
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.76f)
+                    .fillMaxWidth(layout.coverWidthFraction)
                     .aspectRatio(1f)
                     .align(Alignment.CenterHorizontally)
-                    .shadow(28.dp, RoundedCornerShape(26.dp))
-                    .clip(RoundedCornerShape(26.dp))
+                    .shadow(
+                        if (style == PlayerStyle.MINIMAL) 4.dp else 28.dp,
+                        RoundedCornerShape(layout.coverCorner)
+                    )
+                    .clip(RoundedCornerShape(layout.coverCorner))
                     .background(
                         Brush.linearGradient(
                             listOf(Color(0xFF2A2140), Color(0xFF123240))
@@ -478,20 +492,31 @@ fun PlayerScreen(
             sheetState = rememberModalBottomSheetState(),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         ) {
-            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
-                Text("سرعت پخش", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(12.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(speeds) { speed ->
-                        FilterChip(
-                            selected = state.speed == speed,
-                            onClick = {
-                                player.setSpeed(speed)
-                                showSpeed = false
-                            },
-                            label = { Text(formatSpeed(speed)) }
-                        )
-                    }
+            Column(
+                Modifier
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp)
+                    .navigationBarsPadding()
+            ) {
+                SheetTitle("سرعت پخش")
+                speeds.forEach { speed ->
+                    SheetOptionRow(
+                        label = when (speed) {
+                            0.5f -> "نیم برابر"
+                            0.75f -> "سه‌چهارم"
+                            1f -> "عادی"
+                            1.25f -> "۱٫۲۵ برابر"
+                            1.5f -> "یک‌ونیم برابر"
+                            1.75f -> "۱٫۷۵ برابر"
+                            else -> "دو برابر"
+                        },
+                        trailing = formatSpeed(speed),
+                        selected = state.speed == speed,
+                        onClick = {
+                            player.setSpeed(speed)
+                            showSpeed = false
+                        }
+                    )
                 }
             }
         }
@@ -504,36 +529,45 @@ fun PlayerScreen(
             sheetState = rememberModalBottomSheetState(),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         ) {
-            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
-                Text("تایمر خواب", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "پخش بعد از مدت انتخابی خودکار متوقف می‌شود.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            Column(
+                Modifier
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp)
+                    .navigationBarsPadding()
+            ) {
+                SheetTitle(
+                    title = "تایمر خواب",
+                    subtitle = "پخش بعد از مدت انتخابی خودکار متوقف می‌شود."
                 )
-                Spacer(Modifier.height(12.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item {
-                        FilterChip(
-                            selected = sleepRemaining == 0,
-                            onClick = {
-                                player.setSleepTimer(0)
-                                showSleep = false
-                            },
-                            label = { Text("خاموش") }
-                        )
+                SheetOptionRow(
+                    label = "خاموش",
+                    trailing = null,
+                    selected = sleepRemaining == 0,
+                    onClick = {
+                        player.setSleepTimer(0)
+                        showSleep = false
                     }
-                    items(options) { minutes ->
-                        FilterChip(
-                            selected = false,
-                            onClick = {
-                                player.setSleepTimer(minutes)
-                                showSleep = false
-                            },
-                            label = { Text("$minutes دقیقه") }
-                        )
+                )
+                options.forEach { minutes ->
+                    val label = when (minutes) {
+                        5 -> "۵ دقیقه"
+                        10 -> "۱۰ دقیقه"
+                        15 -> "۱۵ دقیقه"
+                        30 -> "۳۰ دقیقه"
+                        45 -> "۴۵ دقیقه"
+                        else -> "۱ ساعت"
                     }
+                    SheetOptionRow(
+                        label = label,
+                        trailing = if (sleepRemaining > 0) {
+                            "${sleepRemaining / 60}:${(sleepRemaining % 60).toString().padStart(2, '0')}"
+                        } else null,
+                        selected = false,
+                        onClick = {
+                            player.setSleepTimer(minutes)
+                            showSleep = false
+                        }
+                    )
                 }
             }
         }
@@ -545,7 +579,16 @@ fun PlayerScreen(
             sheetState = rememberModalBottomSheetState(),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         ) {
-            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+            Column(
+                Modifier
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 20.dp)
+                    .navigationBarsPadding()
+            ) {
+                SheetTitle(
+                    title = "اکولایزر",
+                    subtitle = "پریست آماده یا تنظیم دستی باندها"
+                )
                 EqualizerPanel()
             }
         }
@@ -557,9 +600,16 @@ fun PlayerScreen(
             sheetState = rememberModalBottomSheetState(),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         ) {
-            Column(Modifier.padding(horizontal = 20.dp)) {
-                Text("صف پخش", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
+            Column(
+                Modifier
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 12.dp)
+                    .navigationBarsPadding()
+            ) {
+                SheetTitle(
+                    title = "صف پخش",
+                    subtitle = if (queue.isEmpty()) "صف خالی است" else "${queue.size} آهنگ"
+                )
                 LazyColumn(modifier = Modifier.height(420.dp)) {
                     itemsIndexed(queue) { index, item ->
                         val metadata = item.mediaMetadata

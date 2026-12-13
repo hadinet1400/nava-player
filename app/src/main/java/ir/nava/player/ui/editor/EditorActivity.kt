@@ -17,6 +17,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -272,6 +274,7 @@ class EditorActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EditorScreen(
     initialFormat: OutputFormat,
@@ -482,12 +485,15 @@ private fun EditorScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutputFormat.entries.forEach { option ->
                     FilterChip(
                         selected = format == option,
                         onClick = { format = option },
-                        label = { Text(option.label) }
+                        label = { Text(option.label, maxLines = 1, softWrap = false) }
                     )
                 }
             }
@@ -498,30 +504,46 @@ private fun EditorScreen(
                 style = MaterialTheme.typography.bodyMedium
             )
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (format.lossless) {
-                    Text(
-                        text = "WAV فشرده نمی‌شود و بیت‌ریت ندارد؛ بهترین کیفیت را دارد.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
+            if (format.lossless) {
+                Text(
+                    text = "WAV فشرده نمی‌شود و بیت‌ریت ندارد؛ بهترین کیفیت را دارد.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    maxItemsInEachRow = 3
+                ) {
                     SupportedBitrates.forEach { option ->
                         FilterChip(
                             selected = bitrate == option,
                             onClick = { bitrate = option },
                             label = {
                                 Text(
-                                    when (option) {
-                                        128 -> "۱۲۸ kbps · سبک"
-                                        192 -> "۱۹۲ kbps · متعادل"
-                                        else -> "۳۲۰ kbps · کیفیت بالا"
-                                    }
+                                    text = when (option) {
+                                        128 -> "۱۲۸ kbps"
+                                        192 -> "۱۹۲ kbps"
+                                        else -> "۳۲۰ kbps"
+                                    },
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         )
                     }
                 }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = when (bitrate) {
+                        128 -> "۱۲۸ کیلوبیت: حجم کم، مناسب ارسال در پیام‌رسان."
+                        192 -> "۱۹۲ کیلوبیت: تعادل خوب بین حجم و کیفیت."
+                        else -> "۳۲۰ کیلوبیت: بالاترین کیفیت MP3، حجم بیشتر."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             if (format == OutputFormat.MP3) {
                 Spacer(Modifier.height(8.dp))

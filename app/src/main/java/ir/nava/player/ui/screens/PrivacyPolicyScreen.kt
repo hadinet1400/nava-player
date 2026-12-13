@@ -188,7 +188,7 @@ fun PrivacyPolicyScreen(onBack: () -> Unit) {
 
         Spacer(Modifier.height(20.dp))
         Text(
-            text = "آخرین به‌روزرسانی: آذر ۱۴۰۴ · نسخهٔ ${BuildConfig.VERSION_NAME}",
+            text = "آخرین به‌روزرسانی: آذر ۱۴۰۵ · نسخهٔ ${BuildConfig.VERSION_NAME}",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth(),

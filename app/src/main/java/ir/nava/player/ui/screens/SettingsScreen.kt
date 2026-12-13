@@ -61,6 +61,8 @@ import ir.nava.player.data.LibraryStore
 import ir.nava.player.security.AppLock
 import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.components.EqualizerPanel
+import ir.nava.player.ui.components.SheetOptionRow
+import ir.nava.player.ui.theme.PlayerStyle
 import ir.nava.player.ui.theme.NavaAccents
 import ir.nava.player.ui.theme.NavaColors
 
@@ -69,6 +71,7 @@ fun SettingsScreen(library: LibraryViewModel, onOpenPrivacy: () -> Unit = {}) {
     val context = LocalContext.current
     val themeMode by library.themeMode.collectAsState()
     val accentId by library.accentId.collectAsState()
+    val playerStyleId by library.playerStyle.collectAsState()
     val tracks by library.tracks.collectAsState()
     val videos by library.videos.collectAsState()
     val loading by library.loading.collectAsState()
@@ -161,6 +164,28 @@ fun SettingsScreen(library: LibraryViewModel, onOpenPrivacy: () -> Unit = {}) {
             Text(
                 text = NavaAccents.firstOrNull { it.id == accentId }?.name ?: "",
                 style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "سبک پخش",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(8.dp))
+            PlayerStyle.entries.forEach { option ->
+                SheetOptionRow(
+                    label = option.label,
+                    selected = playerStyleId == option.id,
+                    onClick = { library.setPlayerStyle(option.id) }
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = PlayerStyle.fromId(playerStyleId).description,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

@@ -52,8 +52,9 @@ fun VideosScreen(
         ) {
             Column {
                 Text(
-                    text = "ویدیوها",
-                    style = MaterialTheme.typography.headlineMedium,
+                    text = "کتابخانهٔ ویدیو",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(

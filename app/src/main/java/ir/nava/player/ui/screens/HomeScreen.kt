@@ -1,6 +1,5 @@
 package ir.nava.player.ui.screens
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +21,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -42,11 +43,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import ir.nava.player.R
 import ir.nava.player.data.AudioTrack
 import ir.nava.player.data.Playlist
 import ir.nava.player.data.VideoItem
@@ -54,7 +53,7 @@ import ir.nava.player.playback.PlayerViewModel
 import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.components.AlbumArt
 import ir.nava.player.ui.components.EmptyState
-import ir.nava.player.ui.components.GradientBadge
+import ir.nava.player.ui.components.CountPill
 import ir.nava.player.ui.components.SectionHeader
 import ir.nava.player.ui.components.TrackActionsHost
 import ir.nava.player.ui.components.TrackRow
@@ -71,7 +70,9 @@ fun HomeScreen(
     onOpenPlaylist: (String) -> Unit,
     onOpenEditor: (AudioTrack) -> Unit,
     onGoSongs: () -> Unit,
-    onGoVideos: () -> Unit
+    onGoVideos: () -> Unit,
+    onGoBrowser: () -> Unit = {},
+    onGoPlaylists: () -> Unit = {}
 ) {
     val tracks by library.tracks.collectAsState()
     val videos by library.videos.collectAsState()
@@ -99,31 +100,16 @@ fun HomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 4.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Image(
-                    painter = painterResource(R.drawable.nava_logo),
-                    contentDescription = null,
-                    modifier = Modifier.size(48.dp)
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "نوا پلیر",
-                            style = MaterialTheme.typography.headlineLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        GradientBadge("Nava Player")
-                    }
-                    Text(
-                        text = "همه‌چیز، یک پلیر",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                CountPill(text = "${tracks.size} آهنگ")
+                Spacer(Modifier.width(8.dp))
+                CountPill(text = "${videos.size} ویدیو")
+                Spacer(Modifier.weight(1f))
+                if (favTracks.isNotEmpty()) {
+                    CountPill(text = "${favorites.size} علاقه‌مندی")
                 }
             }
         }
@@ -160,15 +146,15 @@ fun HomeScreen(
                         Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "پخش تصادفی",
+                                text = "پخش تصادفی کتابخانه",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "${tracks.size} آهنگ در کتابخانه",
+                                text = "${tracks.size} آهنگ · همین حالا شروع کن",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.8f)
+                                color = Color.White.copy(alpha = 0.85f)
                             )
                         }
                         Icon(
@@ -186,6 +172,11 @@ fun HomeScreen(
             item {
                 SectionHeader(
                     title = "ادامه شنیدن",
+                    action = "پخش همه",
+                    onAction = {
+                        player.playTracks(history, 0)
+                        onOpenPlayer()
+                    },
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
                 )
             }
@@ -373,6 +364,28 @@ fun HomeScreen(
                     count = "${videos.size}",
                     icon = Icons.Filled.VideoLibrary,
                     onClick = onGoVideos,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                QuickTile(
+                    title = "پخش از لینک",
+                    count = "مرورگر",
+                    icon = Icons.Filled.Public,
+                    onClick = onGoBrowser,
+                    modifier = Modifier.weight(1f)
+                )
+                QuickTile(
+                    title = "پلی‌لیست‌ها",
+                    count = "${playlists.size}",
+                    icon = Icons.Filled.QueueMusic,
+                    onClick = onGoPlaylists,
                     modifier = Modifier.weight(1f)
                 )
             }

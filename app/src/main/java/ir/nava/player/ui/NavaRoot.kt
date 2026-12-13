@@ -57,6 +57,7 @@ import androidx.navigation.compose.rememberNavController
 import ir.nava.player.data.AudioTrack
 import ir.nava.player.playback.PlayerViewModel
 import ir.nava.player.ui.components.MiniPlayer
+import ir.nava.player.ui.components.NavaTopBar
 import ir.nava.player.ui.components.rememberPlaybackPosition
 import ir.nava.player.ui.editor.EditorActivity
 import ir.nava.player.ui.screens.BrowserScreen
@@ -133,6 +134,20 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            if (showChrome) {
+                NavaTopBar(
+                    onPlayAll = {
+                        val all = library.tracks.value
+                        if (all.isNotEmpty()) {
+                            player.setShuffle(false)
+                            player.playTracks(all, 0)
+                            navController.navigate("player") { launchSingleTop = true }
+                        }
+                    }
+                )
+            }
+        },
         bottomBar = {
             if (showChrome) {
                 Column {
@@ -199,7 +214,9 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
                     },
                     onOpenEditor = openEditor,
                     onGoSongs = { navController.navigate("songs") },
-                    onGoVideos = { navController.navigate("videos") }
+                    onGoVideos = { navController.navigate("videos") },
+                    onGoBrowser = { navController.navigate("browser") },
+                    onGoPlaylists = { navController.navigate("settings") }
                 )
             }
 
