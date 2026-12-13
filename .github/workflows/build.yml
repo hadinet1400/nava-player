@@ -26,7 +26,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build signed release APK
-        run: ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Name the APK
         run: |
@@ -63,21 +63,3 @@ jobs:
           files: dist/nava-player.apk
           make_latest: true
           overwrite_files: true
-
-      - name: Publish build log on failure
-        if: failure()
-        run: |
-          {
-            echo "=== build failed for ${GITHUB_SHA} ==="
-            grep -nE "^e: |error:|What went wrong|FAILURE:|Caused by:|Execution failed|> Task .* FAILED" build.log | head -300 || true
-            echo "=== outputs ==="
-            find app/build/outputs -maxdepth 4 -type f | head -50 || true
-            echo "=== tail ==="
-            tail -60 build.log || true
-          } > ci-error.txt
-          git config user.name "nava-ci"
-          git config user.email "ci@nava.local"
-          git checkout -B ci-log
-          git add -f ci-error.txt
-          git commit -m "CI error log for ${GITHUB_SHA}" || true
-          git push -f origin ci-log
