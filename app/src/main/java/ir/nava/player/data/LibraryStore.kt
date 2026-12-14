@@ -123,6 +123,12 @@ class LibraryStore(context: Context) {
         prefs.edit().putString(KEY_HISTORY, "").apply()
     }
 
+    /** Drops one song from "ادامه شنیدن" without touching the file itself. */
+    fun removeFromHistory(id: Long) {
+        val list = history().filterNot { it == id }
+        prefs.edit().putString(KEY_HISTORY, list.joinToString(",")).apply()
+    }
+
     // ---------- resume ----------
 
     fun savePosition(id: Long, positionMs: Long) {

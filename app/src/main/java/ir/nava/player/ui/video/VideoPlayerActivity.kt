@@ -198,6 +198,7 @@ class VideoPlayerActivity : ComponentActivity() {
         backgroundPlay.value = store.backgroundPlayback
 
         player = ExoPlayer.Builder(this)
+            .setRenderersFactory(ir.nava.player.playback.NavaRenderersFactory(this))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -308,8 +309,41 @@ class VideoPlayerActivity : ComponentActivity() {
         return SubtitleTools.prepare(this, uri, subtitleCharset.value, subtitleShift.value)
     }
 
-    /** Reloads the media item so a new or shifted subtitle takes effect. */
-    fun applySubtitle() {
+    /** Turns a decoder error into one short sentence a person can act on. */
+    internal fun friendlyPlaybackError(error: androidx.media3.common.PlaybackException): String {
+        return when (error.errorCode) {
+            androidx.media3.common.PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+            androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ->
+                "این فرمت روی گوشی رمزگشا ندارد؛ نه سخت‌افزار و نه FFmpeg نتوانستند آن را بخوانند."
+
+            androidx.media3.common.PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ->
+                "رمزگشای این فایل باز نشد. ممکن است فایل خراب یا رمزگذاری‌شده باشد."
+
+            androidx.media3.common.PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+            androidx.media3.common.PlaybackException.ERROR_CODE_IO_NO_PERMISSION ->
+                "فایل پیدا نشد یا اجازهٔ خواندنش را نداریم."
+
+            else -> "پخش این فایل با موتور داخلی ممکن نشد."
+        }
+    }
+
+    /** Hands the file to whatever video player the user has installed. */
+    internal fun openWithAnotherPlayer() {
+        val mime = runCatching { contentResolver.getType(mediaUri) }.getOrNull()
+            ?: "video/*"
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(mediaUri, mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(intent, "باز کردن با")
+        runCatching { startActivity(chooser) }
+            .onFailure {
+                Toast.makeText(this, "برنامهٔ دیگری برای پخش ویدیو نصب نیست", Toast.LENGTH_LONG)
+                    .show()
+            }
+    }
+
+    /** Reloads the media item so a new or shifted subtitle takes effect. */    fun applySubtitle() {
         val position = player.currentPosition
         val wasPlaying = player.isPlaying
         buildMediaItem()
@@ -689,6 +723,7 @@ private fun VideoPlayerScreen(
 
     var seekPreview by remember { mutableStateOf<Long?>(null) }
     var feedbackText by remember { mutableStateOf<String?>(null) }
+    var playError by remember { mutableStateOf<String?>(null) }
     var textOptions by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
     var audioOptions by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
     var subtitleOff by remember { mutableStateOf(true) }
@@ -778,6 +813,12 @@ private fun VideoPlayerScreen(
 
             override fun onTracksChanged(tracks: Tracks) {
                 refreshTracks(tracks)
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                // Both the hardware and the FFmpeg decoder gave up on this
+                // file. Say it in plain words and offer another player.
+                playError = activity.friendlyPlaybackError(error)
             }
         }
         player.addListener(listener)
@@ -1715,6 +1756,34 @@ private fun VideoPlayerScreen(
                 }
             }
         }
+    }
+
+    if (playError != null) {
+        AlertDialog(
+            onDismissRequest = { playError = null },
+            title = { Text("این فایل پخش نشد") },
+            text = {
+                Column {
+                    Text(playError!!, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "نوا همهٔ فرمت‌های رایج را با موتور خودش و FFmpeg می‌خواند. " +
+                            "اگر فایل سالم باشد و باز هم پخش نشد، با یک پخش‌کنندهٔ دیگر بازش کن.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    playError = null
+                    activity.openWithAnotherPlayer()
+                }) { Text("باز کردن با پخش‌کنندهٔ دیگر") }
+            },
+            dismissButton = {
+                TextButton(onClick = { playError = null }) { Text("بستن") }
+            }
+        )
     }
 
     if (showOnline) {

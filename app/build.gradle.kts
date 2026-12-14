@@ -25,8 +25,8 @@ android {
         applicationId = "ir.nava.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 24
-        versionName = "2.4.0"
+        versionCode = 25
+        versionName = "2.5.0"
         vectorDrawables { useSupportLibrary = true }
     }
 
@@ -115,13 +115,20 @@ dependencies {
 
     implementation("androidx.navigation:navigation-compose:2.8.4")
 
-    val media3 = "1.4.1"
+    val media3 = "1.5.1"
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-ui:$media3")
     implementation("androidx.media3:media3-session:$media3")
     implementation("androidx.media3:media3-common:$media3")
     implementation("androidx.media3:media3-exoplayer-hls:$media3")
     implementation("androidx.media3:media3-exoplayer-dash:$media3")
+
+    // FFmpeg decoders: the same idea VLC uses — when the phone has no
+    // hardware decoder for a codec, a software one takes over instead of
+    // showing "this format is not supported".
+    implementation("com.github.anilbeesetti.nextlib:nextlib-media3ext:0.8.4") {
+        exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
+    }
 
     // Pure-Java LAME port: real MP3 encoding without native libraries.
     implementation("de.sciss:jump3r:1.0.5")

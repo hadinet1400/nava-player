@@ -2,6 +2,7 @@ package ir.nava.player.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,9 +19,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.QueueMusic
@@ -95,6 +98,7 @@ fun HomeScreen(
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var optionsVideo by remember { mutableStateOf<VideoItem?>(null) }
+    var removeCandidate by remember { mutableStateOf<AudioTrack?>(null) }
     var newPlaylistName by remember { mutableStateOf("") }
 
     LazyColumn(
@@ -196,12 +200,35 @@ fun HomeScreen(
                             modifier = Modifier
                                 .width(124.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .clickable {
-                                    player.playTracks(history, index)
-                                    onOpenPlayer()
-                                }
+                                .combinedClickable(
+                                    onClick = {
+                                        player.playTracks(history, index)
+                                        onOpenPlayer()
+                                    },
+                                    onLongClick = { removeCandidate = track }
+                                )
                         ) {
-                            AlbumArt(track.artworkUri.toString(), size = 124.dp, corner = 16.dp)
+                            Box {
+                                AlbumArt(track.artworkUri.toString(), size = 124.dp, corner = 16.dp)
+                                // One tap removes the song from this row; the
+                                // audio file itself is left untouched.
+                                Box(
+                                    modifier = Modifier
+                                        .padding(6.dp)
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.55f))
+                                        .clickable { removeCandidate = track },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Delete,
+                                        contentDescription = "حذف از ادامه شنیدن",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 text = track.title,
@@ -416,6 +443,25 @@ fun HomeScreen(
             library = library,
             onDismiss = { optionsVideo = null },
             onPlay = onOpenVideo
+        )
+    }
+
+    removeCandidate?.let { track ->
+        AlertDialog(
+            onDismissRequest = { removeCandidate = null },
+            title = { Text("حذف از ادامه شنیدن") },
+            text = {
+                Text("«${track.title}» از فهرست ادامه شنیدن پاک شود؟ خود فایل آهنگ حذف نمی‌شود.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    library.removeFromHistory(track.id)
+                    removeCandidate = null
+                }) { Text("حذف") }
+            },
+            dismissButton = {
+                TextButton(onClick = { removeCandidate = null }) { Text("انصراف") }
+            }
         )
     }
 

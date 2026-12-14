@@ -118,9 +118,23 @@ object MediaStoreSource {
         out
     }
 
+    /**
+     * Every file the phone classifies as video, plus the ones it does not:
+     * many devices store AVI, FLV, WMV, RMVB or TS files as plain files, so
+     * they never showed up in the video library before. Scanning by file
+     * name covers them too.
+     */
+    private val videoExtensions = listOf(
+        "mp4", "m4v", "mkv", "webm", "avi", "mov", "flv", "f4v", "ts", "m2ts", "mts",
+        "3gp", "3g2", "ogv", "wmv", "asf", "rmvb", "rm", "vob", "mpg", "mpeg", "m2v",
+        "divx", "dat", "mxf", "dv", "wtv"
+    )
+
     @Suppress("DEPRECATION")
     suspend fun loadVideo(context: Context): List<VideoItem> = withContext(Dispatchers.IO) {
         val out = ArrayList<VideoItem>()
+        val seenIds = HashSet<Long>()
+        val seenNames = HashSet<String>()
         val collection: Uri =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
@@ -161,6 +175,8 @@ object MediaStoreSource {
                     val id = c.getLong(idCol)
                     val rawTitle = c.getString(titleCol)?.trim().orEmpty()
                     val title = if (rawTitle.isEmpty()) "ویدیوی بدون نام" else rawTitle
+                    seenIds.add(id)
+                    seenNames.add(title.lowercase())
                     out.add(
                         VideoItem(
                             id = id,
@@ -175,7 +191,85 @@ object MediaStoreSource {
                 }
             }
         }
+
+        loadUntypedVideos(context, out, seenIds, seenNames)
+        out.sortByDescending { it.dateAdded }
         out
+    }
+
+    /**
+     * Finds video files the media scanner filed as "just a file", by name.
+     * Failures are silent: on some Android versions this table is restricted.
+     */
+    @Suppress("DEPRECATION")
+    private fun loadUntypedVideos(
+        context: Context,
+        out: MutableList<VideoItem>,
+        seenIds: MutableSet<Long>,
+        seenNames: MutableSet<String>
+    ) {
+        val collection = MediaStore.Files.getContentUri("external")
+        val projection = arrayListOf(
+            MediaStore.Files.FileColumns._ID,
+            MediaStore.Files.FileColumns.DISPLAY_NAME,
+            MediaStore.Files.FileColumns.SIZE,
+            MediaStore.Files.FileColumns.DATE_ADDED
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            projection.add(MediaStore.Files.FileColumns.RELATIVE_PATH)
+            projection.add(MediaStore.Files.FileColumns.DURATION)
+        } else {
+            projection.add(MediaStore.Files.FileColumns.DATA)
+        }
+
+        val selection = videoExtensions.joinToString(" OR ") {
+            "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?"
+        }
+        val args = videoExtensions.map { "%.$it" }.toTypedArray()
+
+        runCatching {
+            context.contentResolver.query(
+                collection, projection.toTypedArray(), selection, args,
+                "${MediaStore.Files.FileColumns.DATE_ADDED} DESC"
+            )?.use { c ->
+                val idCol = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
+                val nameCol = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
+                val sizeCol = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.SIZE)
+                val dateCol = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATE_ADDED)
+                val pathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    c.getColumnIndex(MediaStore.Files.FileColumns.RELATIVE_PATH)
+                } else {
+                    c.getColumnIndex(MediaStore.Files.FileColumns.DATA)
+                }
+                val durCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    c.getColumnIndex(MediaStore.Files.FileColumns.DURATION)
+                } else {
+                    -1
+                }
+
+                while (c.moveToNext()) {
+                    val id = c.getLong(idCol)
+                    if (id in seenIds) continue
+                    val fileName = c.getString(nameCol)?.trim().orEmpty()
+                    if (fileName.isEmpty()) continue
+                    val title = fileName.substringBeforeLast('.').ifBlank { fileName }
+                    if (title.lowercase() in seenNames) continue
+                    seenIds.add(id)
+                    seenNames.add(title.lowercase())
+                    out.add(
+                        VideoItem(
+                            id = id,
+                            uri = ContentUris.withAppendedId(collection, id),
+                            title = title,
+                            durationMs = if (durCol >= 0) c.getLong(durCol) else 0L,
+                            sizeBytes = c.getLong(sizeCol),
+                            folder = cleanFolder(if (pathCol >= 0) c.getString(pathCol) else null),
+                            dateAdded = c.getLong(dateCol) * 1000L
+                        )
+                    )
+                }
+            }
+        }
     }
 
     private fun cleanFolder(raw: String?): String {

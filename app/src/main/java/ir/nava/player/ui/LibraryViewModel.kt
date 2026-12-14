@@ -140,6 +140,11 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         _history.value = store.history()
     }
 
+    fun removeFromHistory(trackId: Long) {
+        store.removeFromHistory(trackId)
+        _history.value = store.history()
+    }
+
     fun setTheme(mode: Int) {
         store.themeMode = mode
         _themeMode.value = mode

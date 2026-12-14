@@ -57,6 +57,7 @@ class PlaybackService : MediaSessionService() {
         CameraMonitor.ensureStarted(this)
 
         val exo = ExoPlayer.Builder(this)
+            .setRenderersFactory(NavaRenderersFactory(this))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)

@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
@@ -96,6 +97,7 @@ import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.components.AlbumArt
 import ir.nava.player.ui.components.EqualizerPanel
 import ir.nava.player.ui.components.PlayerCoverArt
+import ir.nava.player.ui.components.KaraokeOverlay
 import ir.nava.player.ui.components.PlayerLyricsSection
 import ir.nava.player.ui.components.PlayerOptionsSheet
 import ir.nava.player.ui.components.SheetOptionRow
@@ -144,6 +146,7 @@ fun PlayerScreen(
     var showEq by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
+    var showKaraoke by remember { mutableStateOf(false) }
     var showArt by remember { mutableStateOf(false) }
     var coverMessage by remember { mutableStateOf<String?>(null) }
 
@@ -234,6 +237,13 @@ fun PlayerScreen(
                         color = skin.mutedColor,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                IconButton(onClick = { showKaraoke = true }) {
+                    Icon(
+                        imageVector = Icons.Filled.Mic,
+                        contentDescription = "کارائوکه",
+                        tint = skin.onColor
                     )
                 }
                 IconButton(onClick = onOpenStyles) {
@@ -720,6 +730,17 @@ fun PlayerScreen(
                 showMore = false
                 showQueue = true
             }
+        )
+    }
+
+    if (showKaraoke) {
+        KaraokeOverlay(
+            track = currentTrack,
+            library = library,
+            positionMs = position,
+            isPlaying = state.isPlaying,
+            onTogglePlay = { player.togglePlayPause() },
+            onClose = { showKaraoke = false }
         )
     }
 }
