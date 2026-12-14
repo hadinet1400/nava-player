@@ -52,13 +52,12 @@ object SubtitleTools {
         // Each render gets its own file: the player may still be reading the
         // previous one while a new shift is generated.
         val target = File(dir, "sub_${System.currentTimeMillis()}.srt")
-        val written = runCatching { target.writeText(body, Charsets.UTF_8) }.getOrNull()
-        if (written != null) {
-            dir.listFiles()?.forEach { old ->
-                if (old.name != target.name) runCatching { old.delete() }
-            }
+        val ok = runCatching { target.writeText(body, Charsets.UTF_8) }.isSuccess
+        if (!ok) return null
+        dir.listFiles()?.forEach { old ->
+            if (old.name != target.name) runCatching { old.delete() }
         }
-        return written
+        return target
     }
 
     private val timeLine = Regex(

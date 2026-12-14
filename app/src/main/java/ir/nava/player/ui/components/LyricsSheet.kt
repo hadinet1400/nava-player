@@ -1,6 +1,5 @@
 package ir.nava.player.ui.components
 
-import android.media.MediaMetadataRetriever
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,17 +60,7 @@ fun LyricsHost(track: AudioTrack, onDismiss: () -> Unit) {
     LaunchedEffect(track.id) {
         loading = true
         lyrics = withContext(Dispatchers.IO) {
-            val retriever = MediaMetadataRetriever()
-            try {
-                retriever.setDataSource(context, track.uri)
-                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LYRICS)
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() }
-            } catch (_: Exception) {
-                null
-            } finally {
-                runCatching { retriever.release() }
-            }
+            LyricsReader.read(context, track.uri)
         }
         loading = false
     }
