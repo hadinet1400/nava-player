@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -102,7 +103,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 controller = c
                 c.addListener(listener)
                 // Restore the user's pitch preference for this session.
-                c.playbackParameters = c.playbackParameters.withPitch(store.pitch)
+                c.playbackParameters = PlaybackParameters(
+                    c.playbackParameters.speed,
+                    store.pitch.coerceIn(0.5f, 2f)
+                )
                 refresh(c)
             }
         }, ContextCompat.getMainExecutor(context))
@@ -276,7 +280,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun setPitch(pitch: Float) {
         val c = controller ?: return
         store.pitch = pitch
-        c.playbackParameters = c.playbackParameters.withPitch(pitch.coerceIn(0.5f, 2f))
+        c.playbackParameters = PlaybackParameters(
+            c.playbackParameters.speed,
+            pitch.coerceIn(0.5f, 2f)
+        )
         refresh(controller)
     }
 
