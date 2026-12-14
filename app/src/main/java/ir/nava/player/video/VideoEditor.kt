@@ -181,6 +181,11 @@ object VideoEditor {
             audioProcessors.add(VolumeAudioProcessor(config.volume))
         }
 
+        // A removed track has nothing to apply effects to, and passing them
+        // anyway makes Transformer reject the project.
+        if (config.audioOnly) videoEffects.clear()
+        if (config.mute) audioProcessors.clear()
+
         val effects = Effects(audioProcessors, videoEffects)
 
         val clipping = MediaItem.ClippingConfiguration.Builder()
