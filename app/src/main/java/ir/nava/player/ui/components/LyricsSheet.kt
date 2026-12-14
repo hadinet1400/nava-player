@@ -58,33 +58,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-/** One line of an LRC file, or a plain line without timing. */
-private data class LyricLine(val timeMs: Long?, val text: String)
-
-private fun parseLyrics(raw: String): List<LyricLine> {
-    val stamp = Regex("""^\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?]""")
-    return raw.lines()
-        .map { line ->
-            val match = stamp.find(line)
-            if (match == null) {
-                LyricLine(null, line.trim())
-            } else {
-                val minutes = match.groupValues[1].toLongOrNull() ?: 0L
-                val seconds = match.groupValues[2].toLongOrNull() ?: 0L
-                val fraction = match.groupValues[3]
-                val millis = if (fraction.isEmpty()) 0L else {
-                    fraction.padEnd(3, '0').take(3).toLong()
-                }
-                LyricLine(
-                    timeMs = (minutes * 60 + seconds) * 1000 + millis,
-                    text = line.removeRange(match.range).trim()
-                )
-            }
-        }
-        .filterNot { it.timeMs == null && it.text.isBlank() }
-        .filterNot { it.timeMs == null && it.text.startsWith("[") }
-}
-
 /**
  * Lyrics sheet. Shows the user's own text if there is one, otherwise the
  * lyrics embedded in the file. From here the text can be written, edited,
@@ -125,7 +98,7 @@ fun LyricsHost(
         }
     }
     val activeIndex = remember(lines, position, synced) {
-        if (!synced) -1 else lines.indexOfLast { (it.timeMs ?: -1L) <= position }
+        if (!synced) -1 else activeLyricIndex(lines, position)
     }
 
     LaunchedEffect(track.id) {

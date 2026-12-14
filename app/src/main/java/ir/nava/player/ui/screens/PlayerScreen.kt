@@ -96,6 +96,7 @@ import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.components.AlbumArt
 import ir.nava.player.ui.components.EqualizerPanel
 import ir.nava.player.ui.components.PlayerCoverArt
+import ir.nava.player.ui.components.PlayerLyricsSection
 import ir.nava.player.ui.components.PlayerOptionsSheet
 import ir.nava.player.ui.components.SheetOptionRow
 import ir.nava.player.ui.components.SheetTitle
@@ -305,7 +306,19 @@ fun PlayerScreen(
                 }
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(6.dp))
+
+            PlayerLyricsSection(
+                track = currentTrack,
+                library = library,
+                positionMs = position,
+                onColor = skin.onColor,
+                mutedColor = skin.mutedColor,
+                panelColor = skin.panelColor,
+                accent = MaterialTheme.colorScheme.primary
+            )
+
+            Spacer(Modifier.height(8.dp))
 
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 PlayerSeekBar(
