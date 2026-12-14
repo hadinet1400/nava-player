@@ -1659,12 +1659,25 @@ private fun VideoPlayerScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    if (unlockPin.length == 4 && lock.verifyPin(unlockPin)) {
-                        locked = false
-                        controlsVisible = true
-                        showUnlock = false
-                    } else {
-                        unlockError = "رمز درست نیست"
+                    val remaining = lock.lockoutRemaining()
+                    when {
+                        remaining > 0 -> {
+                            unlockError = "برای تلاش دوباره ${remaining / 1000 + 1} ثانیه صبر کن"
+                        }
+                        unlockPin.length == 4 && lock.verifyPin(unlockPin) -> {
+                            lock.resetFailures()
+                            locked = false
+                            controlsVisible = true
+                            showUnlock = false
+                        }
+                        else -> {
+                            val blocked = lock.recordFailure()
+                            unlockError = if (blocked) {
+                                "پنج بار اشتباه شد؛ ۳۰ ثانیه صبر کن"
+                            } else {
+                                "رمز درست نیست"
+                            }
+                        }
                     }
                 }) { Text("باز کن") }
             },

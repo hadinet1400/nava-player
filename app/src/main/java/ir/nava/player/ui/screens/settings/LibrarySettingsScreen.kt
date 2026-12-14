@@ -274,12 +274,25 @@ fun LibrarySettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    if (pin.length == 4 && lock.verifyPin(pin)) {
-                        askPin = false
-                        hidden = library.hiddenTracks()
-                        showHidden = true
-                    } else {
-                        pinError = "رمز درست نیست"
+                    val remaining = lock.lockoutRemaining()
+                    when {
+                        remaining > 0 -> {
+                            pinError = "برای تلاش دوباره ${remaining / 1000 + 1} ثانیه صبر کن"
+                        }
+                        pin.length == 4 && lock.verifyPin(pin) -> {
+                            lock.resetFailures()
+                            askPin = false
+                            hidden = library.hiddenTracks()
+                            showHidden = true
+                        }
+                        else -> {
+                            val blocked = lock.recordFailure()
+                            pinError = if (blocked) {
+                                "پنج بار اشتباه شد؛ ۳۰ ثانیه صبر کن"
+                            } else {
+                                "رمز درست نیست"
+                            }
+                        }
                     }
                 }) { Text("باز کن") }
             },

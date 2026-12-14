@@ -62,6 +62,7 @@ import androidx.navigation.compose.rememberNavController
 import ir.nava.player.data.AudioTrack
 import ir.nava.player.playback.PlayerViewModel
 import ir.nava.player.ui.components.MiniPlayer
+import ir.nava.player.ui.components.MiniPlayerRestore
 import ir.nava.player.ui.components.NavaTopBar
 import ir.nava.player.ui.components.rememberPlaybackPosition
 import ir.nava.player.ui.editor.EditorActivity
@@ -99,6 +100,7 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val route = backStackEntry?.destination?.route ?: "home"
     val state by player.state.collectAsState()
+    val miniHidden by player.miniHidden.collectAsState()
     val position = rememberPlaybackPosition(player, state.isPlaying, state.mediaId)
 
     var hasPermission by remember { mutableStateOf(hasAnyMediaPermission(context)) }
@@ -178,10 +180,10 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
                     // Watching a video, opening a link or changing settings
                     // should not have music controls floating above them.
                     if (route != "videos" && route != "browser" && route != "settings") {
-                        // Closing the bar slides it away and stops playback,
-                        // so it stays gone until a new song is started.
+                        // Closing the bar only hides it; the song keeps playing
+                        // until the user pauses it. A small pill brings it back.
                         AnimatedVisibility(
-                            visible = state.hasMedia,
+                            visible = state.hasMedia && !miniHidden,
                             enter = slideInVertically { it } + fadeIn(),
                             exit = slideOutVertically { it } + fadeOut()
                         ) {
@@ -193,7 +195,20 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
                                 },
                                 onPlayPause = { player.togglePlayPause() },
                                 onNext = { player.next() },
-                                onClose = { player.stopAndClear() }
+                                onClose = { player.hideMiniPlayer() }
+                            )
+                        }
+                        AnimatedVisibility(
+                            visible = state.hasMedia && miniHidden,
+                            enter = fadeIn(),
+                            exit = fadeOut()
+                        ) {
+                            MiniPlayerRestore(
+                                state = state,
+                                onRestore = { player.showMiniPlayer() },
+                                onExpand = {
+                                    navController.navigate("player") { launchSingleTop = true }
+                                }
                             )
                         }
                     }

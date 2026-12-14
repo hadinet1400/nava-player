@@ -65,6 +65,22 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val _sleepRemaining = MutableStateFlow(0)
     val sleepRemaining: StateFlow<Int> = _sleepRemaining.asStateFlow()
 
+    /**
+     * True when the user closed the mini player bar. Only the bar is hidden:
+     * playback keeps running until the user pauses it, and the bar can be
+     * brought back with the small pill on the home tabs.
+     */
+    private val _miniHidden = MutableStateFlow(false)
+    val miniHidden: StateFlow<Boolean> = _miniHidden.asStateFlow()
+
+    fun hideMiniPlayer() {
+        _miniHidden.value = true
+    }
+
+    fun showMiniPlayer() {
+        _miniHidden.value = false
+    }
+
     private var sleepJob: Job? = null
 
     private val listener = object : Player.Listener {
@@ -74,6 +90,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             mediaItem?.mediaId?.toLongOrNull()?.let { store.recordPlayed(it) }
+            // A new track brings the bar back so the user can see what plays.
+            _miniHidden.value = false
             refresh(controller)
         }
 
@@ -248,6 +266,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val c = controller ?: return
         c.stop()
         c.clearMediaItems()
+        _miniHidden.value = false
         refresh(c)
     }
 

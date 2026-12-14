@@ -61,6 +61,25 @@ class AppLock(context: Context) {
         get() = prefs.getLong(KEY_LOCKOUT, 0L)
         set(value) = prefs.edit().putLong(KEY_LOCKOUT, value).apply()
 
+    /**
+     * Counts one wrong PIN. Returns true when this attempt hit the limit, in
+     * which case a cooldown was started and further tries are refused.
+     */
+    fun recordFailure(maxAttempts: Int = 5, lockoutMs: Long = 30_000L): Boolean {
+        val next = failedAttempts + 1
+        if (next >= maxAttempts) {
+            failedAttempts = 0
+            lockoutUntil = System.currentTimeMillis() + lockoutMs
+            return true
+        }
+        failedAttempts = next
+        return false
+    }
+
+    /** Milliseconds left before another PIN attempt is allowed. */
+    fun lockoutRemaining(): Long =
+        (lockoutUntil - System.currentTimeMillis()).coerceAtLeast(0L)
+
     fun resetFailures() {
         prefs.edit().putInt(KEY_FAILS, 0).putLong(KEY_LOCKOUT, 0L).apply()
     }
