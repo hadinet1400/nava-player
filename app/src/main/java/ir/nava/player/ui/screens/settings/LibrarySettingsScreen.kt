@@ -43,7 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardOptions
 import ir.nava.player.security.AppLock
 import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.components.SettingsGroup
@@ -77,6 +77,9 @@ fun LibrarySettingsScreen(
     var pin by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
 
+    val context = LocalContext.current
+    val lock = remember { AppLock(context) }
+
     fun openHidden() {
         hidden = library.hiddenTracks()
         if (lock.hasPin) {
@@ -88,8 +91,6 @@ fun LibrarySettingsScreen(
         }
     }
 
-    val context = LocalContext.current
-    val lock = remember { AppLock(context) }
     val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri ->
