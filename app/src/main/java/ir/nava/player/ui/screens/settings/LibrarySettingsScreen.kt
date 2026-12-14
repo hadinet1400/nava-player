@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -33,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,6 +42,7 @@ import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.components.SettingsGroup
 import ir.nava.player.ui.components.SettingsPage
 import ir.nava.player.ui.components.SettingsSectionHint
+import android.widget.Toast
 
 /**
  * Library page: counts, rescanning and clearing the play history or the
@@ -59,6 +62,36 @@ fun LibrarySettingsScreen(
 
     var confirmHistory by remember { mutableStateOf(false) }
     var confirmLinks by remember { mutableStateOf(false) }
+    var importMessage by remember { mutableStateOf<String?>(null) }
+
+    val context = LocalContext.current
+    val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val text = runCatching {
+            context.contentResolver.openInputStream(uri)?.use {
+                it.readBytes().toString(Charsets.UTF_8)
+            }
+        }.getOrNull()
+        if (text == null) {
+            importMessage = "خواندن فایل ممکن نشد"
+        } else {
+            val base = "پلی‌لیست M3U"
+            var name = base
+            var counter = 2
+            while (playlists.any { it.name == name }) {
+                name = "$base $counter"
+                counter++
+            }
+            val added = library.importM3u(name, text)
+            importMessage = if (added > 0) {
+                "پلی‌لیست با $added آهنگ ساخته شد"
+            } else {
+                "آهنگی از این فایل در کتابخانه پیدا نشد"
+            }
+        }
+    }
 
     SettingsPage(
         title = "کتابخانه",
@@ -97,6 +130,28 @@ fun LibrarySettingsScreen(
             }
             SettingsSectionHint(
                 "نوا فقط فایل‌های رسانه‌ای گوشی را می‌خواند و چیزی را جابه‌جا یا حذف نمی‌کند."
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        SettingsGroup(title = "پلی‌لیست M3U") {
+            ActionTile(
+                icon = Icons.Filled.PlaylistAdd,
+                title = "وارد کردن پلی‌لیست از فایل M3U",
+                subtitle = "فایل .m3u را انتخاب کن؛ آهنگ‌های موجود به یک پلی‌لیست تازه اضافه می‌شوند",
+                onClick = { importLauncher.launch(arrayOf("audio/x-mpegurl", "text/plain", "*/*")) }
+            )
+            if (importMessage != null) {
+                Text(
+                    text = importMessage!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                )
+            }
+            SettingsSectionHint(
+                "برای خروجی گرفتن، در صفحهٔ هر پلی‌لیست دکمهٔ هم‌رسانی را بزن."
             )
         }
 

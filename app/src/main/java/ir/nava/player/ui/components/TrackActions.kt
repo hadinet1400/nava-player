@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
@@ -71,6 +72,7 @@ fun TrackActionsHost(
     var newPlaylistName by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
     var deleteMessage by remember { mutableStateOf<String?>(null) }
+    var showLyrics by remember { mutableStateOf(false) }
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val deleteMedia = rememberMediaDeleter { removed ->
@@ -132,6 +134,9 @@ fun TrackActionsHost(
                 if (isFavorite) "حذف از علاقه‌مندی‌ها" else "افزودن به علاقه‌مندی‌ها"
             ) {
                 library.toggleFavorite(track.id)
+            }
+            ActionRow(Icons.Filled.Lyrics, "متن آهنگ") {
+                showLyrics = true
             }
             ActionRow(Icons.Filled.Edit, "ویرایش آهنگ") {
                 onDismiss()
@@ -223,6 +228,10 @@ fun TrackActionsHost(
                 )
             }
         }
+    }
+
+    if (showLyrics) {
+        LyricsHost(track = track, onDismiss = { showLyrics = false })
     }
 
     if (showCreateDialog) {

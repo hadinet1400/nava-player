@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material3.AlertDialog
@@ -57,8 +58,32 @@ fun PlaylistScreen(
     }
     var optionsTrack by remember { mutableStateOf<AudioTrack?>(null) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var exportMessage by remember { mutableStateOf<String?>(null) }
+
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("audio/x-mpegurl")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val playlistNow = playlists.firstOrNull { it.name == name }
+        val body = playlistNow?.let { library.exportM3u(it) }.orEmpty()
+        val ok = runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(body.toByteArray(Charsets.UTF_8))
+            } != null
+        }.getOrDefault(false)
+        exportMessage = if (ok) "پلی‌لیست با فرمت M3U ذخیره شد" else "ذخیره ناموفق بود"
+    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
+        exportMessage?.let { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -97,6 +122,12 @@ fun PlaylistScreen(
                     contentDescription = "پخش همه",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(28.dp)
+                )
+            }
+            IconButton(onClick = { exportLauncher.launch("$name.m3u") }) {
+                Icon(
+                    imageVector = Icons.Filled.IosShare,
+                    contentDescription = "خروجی M3U"
                 )
             }
             IconButton(onClick = { showDeleteDialog = true }) {

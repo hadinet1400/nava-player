@@ -1,20 +1,30 @@
 package ir.nava.player.ui.video
 
-import android.app.Activity
 import android.app.PictureInPictureParams
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
 import android.media.AudioManager
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import android.util.Rational
+import android.util.TypedValue
+import android.view.PixelCopy
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -30,37 +40,36 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowForward
-import androidx.compose.material.icons.filled.Brightness6
-import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
-import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.ZoomIn
-import androidx.compose.material.icons.filled.ZoomOut
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -68,25 +77,30 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -94,6 +108,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -105,18 +121,24 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import ir.nava.player.data.LibraryStore
 import ir.nava.player.data.VideoItem
+import ir.nava.player.security.AppLock
 import ir.nava.player.ui.theme.NavaTheme
 import ir.nava.player.util.formatDuration
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -126,7 +148,24 @@ class VideoPlayerActivity : ComponentActivity() {
     private lateinit var playerView: PlayerView
     private lateinit var store: LibraryStore
     private var videoId: Long = -1L
+    private var mediaUri: Uri = Uri.EMPTY
+    private var mediaTitle: String = ""
     private val inPip = mutableStateOf(false)
+
+    // External subtitle state, read by the Compose UI.
+    internal val subtitleUri = mutableStateOf<Uri?>(null)
+    internal val subtitleCharset = mutableStateOf("UTF-8")
+    internal val subtitleShift = mutableStateOf(0L)
+    internal val subtitleSize = mutableStateOf(18f)
+    internal val subtitleColor = mutableStateOf(AndroidColor.WHITE)
+    internal val subtitleOn = mutableStateOf(false)
+
+    // Playback extras.
+    internal val nightMode = mutableStateOf(false)
+    internal val boostDb = mutableStateOf(0)
+    internal val backgroundPlay = mutableStateOf(true)
+
+    private var enhancer: LoudnessEnhancer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -137,9 +176,14 @@ class VideoPlayerActivity : ComponentActivity() {
             finish()
             return
         }
-        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+        mediaUri = Uri.parse(uriString)
+        mediaTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty()
         videoId = intent.getLongExtra(EXTRA_ID, -1L)
         store = LibraryStore(this)
+
+        nightMode.value = store.nightMode
+        boostDb.value = store.videoBoostDb
+        backgroundPlay.value = store.backgroundPlayback
 
         player = ExoPlayer.Builder(this)
             .setAudioAttributes(
@@ -154,11 +198,36 @@ class VideoPlayerActivity : ComponentActivity() {
             .setSeekForwardIncrementMs(10_000)
             .build()
 
-        val mediaItem = MediaItem.Builder()
-            .setUri(Uri.parse(uriString))
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
-            .build()
-        player.setMediaItem(mediaItem)
+        // Loudness boost follows whatever audio session ExoPlayer opens.
+        player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onAudioSessionIdChanged(
+                eventTime: AnalyticsListener.EventTime,
+                audioSessionId: Int
+            ) {
+                attachEnhancer(audioSessionId)
+            }
+        })
+
+        playerView = PlayerView(this).apply {
+            useController = false
+            setShutterBackgroundColor(AndroidColor.BLACK)
+            keepScreenOn = true
+            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+            subtitleView?.setStyle(captionStyle(subtitleColor.value))
+            subtitleView?.setFixedTextSize(TypedValue.COMPLEX_UNIT_DIP, subtitleSize.value)
+        }
+        playerView.player = player
+
+        // Restore the subtitle the user picked last time for this video.
+        if (videoId > 0) {
+            store.subtitleFor(videoId)?.let { saved ->
+                subtitleUri.value = Uri.parse(saved)
+                subtitleCharset.value = store.subtitleCharsetFor(videoId)
+                subtitleOn.value = true
+            }
+        }
+
+        buildMediaItem()
         if (videoId > 0) {
             val saved = store.positionFor(videoId)
             if (saved > 3_000L) player.seekTo(saved)
@@ -167,36 +236,20 @@ class VideoPlayerActivity : ComponentActivity() {
         player.prepare()
         player.playWhenReady = true
 
-        playerView = PlayerView(this).apply {
-            useController = false
-            setShutterBackgroundColor(android.graphics.Color.BLACK)
-            keepScreenOn = true
-            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-            subtitleView?.setStyle(
-                CaptionStyleCompat(
-                    android.graphics.Color.WHITE,
-                    android.graphics.Color.TRANSPARENT,
-                    android.graphics.Color.TRANSPARENT,
-                    CaptionStyleCompat.EDGE_TYPE_OUTLINE,
-                    android.graphics.Color.BLACK,
-                    null
-                )
-            )
-        }
-        playerView.player = player
-
         hideSystemBars()
+        applyNightMode(nightMode.value)
 
         setContent {
             NavaTheme(
-                themeMode = LibraryStore(this).themeMode,
-                accentId = LibraryStore(this).accentId
+                themeMode = store.themeMode,
+                accentId = store.accentId
             ) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     VideoPlayerScreen(
+                        activity = this,
                         player = player,
                         playerView = playerView,
-                        title = title,
+                        title = mediaTitle,
                         inPip = inPip.value,
                         onBack = { finish() },
                         onSavePosition = { position ->
@@ -214,6 +267,188 @@ class VideoPlayerActivity : ComponentActivity() {
             }
         })
     }
+
+    /* ---------------- media + subtitles ---------------- */
+
+    private fun buildMediaItem() {
+        val builder = MediaItem.Builder()
+            .setUri(mediaUri)
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(mediaTitle).build())
+
+        val external = currentSubtitleFile()
+        if (external != null) {
+            builder.setSubtitleConfigurations(
+                listOf(
+                    MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(external))
+                        .setMimeType(MimeTypes.APPLICATION_SUBRIP)
+                        .setLanguage("fa")
+                        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                        .build()
+                )
+            )
+        }
+        player.setMediaItem(builder.build())
+    }
+
+    /** Re-encodes the picked subtitle with the current charset and delay. */
+    private fun currentSubtitleFile(): File? {
+        val uri = subtitleUri.value ?: return null
+        return SubtitleTools.prepare(this, uri, subtitleCharset.value, subtitleShift.value)
+    }
+
+    /** Reloads the media item so a new or shifted subtitle takes effect. */
+    fun applySubtitle() {
+        val position = player.currentPosition
+        val wasPlaying = player.isPlaying
+        buildMediaItem()
+        player.seekTo(position)
+        player.prepare()
+        if (wasPlaying) player.play()
+        subtitleOn.value = subtitleUri.value != null
+    }
+
+    fun setSubtitle(uri: Uri) {
+        val file = SubtitleTools.prepare(this, uri, subtitleCharset.value, subtitleShift.value)
+        if (file == null) {
+            Toast.makeText(this, "این فایل زیرنویس خوانده نشد", Toast.LENGTH_SHORT).show()
+            return
+        }
+        subtitleUri.value = uri
+        subtitleOn.value = true
+        if (videoId > 0) {
+            store.setSubtitleFor(videoId, uri.toString())
+            store.setSubtitleCharsetFor(videoId, subtitleCharset.value)
+        }
+        applySubtitle()
+        Toast.makeText(this, "زیرنویس اضافه شد", Toast.LENGTH_SHORT).show()
+    }
+
+    fun clearSubtitle() {
+        subtitleUri.value = null
+        subtitleOn.value = false
+        subtitleShift.value = 0L
+        if (videoId > 0) store.setSubtitleFor(videoId, null)
+        applySubtitle()
+    }
+
+    fun setSubtitleCharset(name: String) {
+        subtitleCharset.value = name
+        if (videoId > 0) store.setSubtitleCharsetFor(videoId, name)
+        if (subtitleUri.value != null) applySubtitle()
+    }
+
+    fun setSubtitleShift(ms: Long) {
+        subtitleShift.value = ms
+        if (subtitleUri.value != null) applySubtitle()
+    }
+
+    fun setSubtitleSize(size: Float) {
+        subtitleSize.value = size
+        playerView.subtitleView?.setFixedTextSize(TypedValue.COMPLEX_UNIT_DIP, size)
+    }
+
+    fun setSubtitleColor(color: Int) {
+        subtitleColor.value = color
+        playerView.subtitleView?.setStyle(captionStyle(color))
+    }
+
+    private fun captionStyle(color: Int) = CaptionStyleCompat(
+        color,
+        AndroidColor.TRANSPARENT,
+        AndroidColor.TRANSPARENT,
+        CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+        AndroidColor.BLACK,
+        null
+    )
+
+    /* ---------------- audio boost + night mode ---------------- */
+
+    private fun attachEnhancer(audioSessionId: Int) {
+        enhancer?.release()
+        enhancer = null
+        if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId <= 0) return
+        val db = boostDb.value
+        if (db <= 0) return
+        enhancer = runCatching {
+            LoudnessEnhancer(audioSessionId).apply {
+                setTargetGain(db * 100)
+                enabled = true
+            }
+        }.getOrNull()
+    }
+
+    fun setBoost(db: Int) {
+        boostDb.value = db
+        store.videoBoostDb = db
+        val session = runCatching { player.audioSessionId }.getOrDefault(0)
+        attachEnhancer(session)
+    }
+
+    fun setNightMode(enabled: Boolean) {
+        nightMode.value = enabled
+        store.nightMode = enabled
+        applyNightMode(enabled)
+    }
+
+    private fun applyNightMode(enabled: Boolean) {
+        val lp = window.attributes
+        lp.screenBrightness = if (enabled) 0.35f else -1f
+        window.attributes = lp
+    }
+
+    fun setBackgroundPlayback(enabled: Boolean) {
+        backgroundPlay.value = enabled
+        store.backgroundPlayback = enabled
+    }
+
+    /* ---------------- screenshot ---------------- */
+
+    fun captureFrame() {
+        val view = window.decorView
+        if (view.width <= 0 || view.height <= 0) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            Toast.makeText(this, "این قابلیت روی این نسخهٔ اندروید نیست", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        PixelCopy.request(window, bitmap, { result ->
+            if (result == PixelCopy.SUCCESS) {
+                saveBitmap(bitmap)
+            } else {
+                Toast.makeText(this, "گرفتن عکس ناموفق بود", Toast.LENGTH_SHORT).show()
+            }
+        }, Handler(Looper.getMainLooper()))
+    }
+
+    private fun saveBitmap(bitmap: Bitmap) {
+        val name = "nava_${System.currentTimeMillis()}.jpg"
+        runCatching {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Nava")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+            }
+            val target = contentResolver.insert(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
+            ) ?: return@runCatching
+            contentResolver.openOutputStream(target)?.use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                contentResolver.update(target, values, null, null)
+            }
+            Toast.makeText(this, "عکس در گالری ذخیره شد", Toast.LENGTH_SHORT).show()
+        }.onFailure {
+            Toast.makeText(this, "ذخیرهٔ عکس ناموفق بود", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /* ---------------- window / lifecycle ---------------- */
 
     private fun hideSystemBars() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -267,10 +502,13 @@ class VideoPlayerActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (!store.backgroundPlayback) player.pause()
         if (videoId > 0) store.savePosition(videoId, player.currentPosition)
     }
 
     override fun onDestroy() {
+        enhancer?.release()
+        enhancer = null
         playerView.player = null
         player.release()
         super.onDestroy()
@@ -304,9 +542,19 @@ private data class TrackOption(
     val label: String
 )
 
+private data class VideoFacts(
+    val resolution: String,
+    val videoCodec: String,
+    val frameRate: String,
+    val videoBitrate: String,
+    val audioCodec: String,
+    val audioDetails: String
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VideoPlayerScreen(
+    activity: VideoPlayerActivity,
     player: ExoPlayer,
     playerView: PlayerView,
     title: String,
@@ -316,10 +564,10 @@ private fun VideoPlayerScreen(
     onTogglePip: () -> Unit
 ) {
     val context = LocalContext.current
-    val activity = context as? Activity
     val audioManager = remember {
         context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     }
+    val lock = remember { AppLock(context) }
 
     var isPlaying by remember { mutableStateOf(player.isPlaying) }
     var buffering by remember { mutableStateOf(false) }
@@ -328,13 +576,17 @@ private fun VideoPlayerScreen(
     var controlsVisible by remember { mutableStateOf(true) }
     var locked by remember { mutableStateOf(false) }
     var speed by remember { mutableFloatStateOf(1f) }
+    val currentSpeed by rememberUpdatedState(speed)
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var showSettings by remember { mutableStateOf(false) }
     var showTracks by remember { mutableStateOf(false) }
+    var showInfo by remember { mutableStateOf(false) }
+    var showUnlock by remember { mutableStateOf(false) }
+    var unlockPin by remember { mutableStateOf("") }
+    var unlockError by remember { mutableStateOf<String?>(null) }
 
     var seekPreview by remember { mutableStateOf<Long?>(null) }
     var feedbackText by remember { mutableStateOf<String?>(null) }
-    var feedbackIcon by remember { mutableStateOf(0) }
     var textOptions by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
     var audioOptions by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
     var subtitleOff by remember { mutableStateOf(true) }
@@ -343,19 +595,31 @@ private fun VideoPlayerScreen(
     var abStart by remember { mutableStateOf<Long?>(null) }
     var abEnd by remember { mutableStateOf<Long?>(null) }
 
+    val subtitlePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            activity.setSubtitle(uri)
+        }
+    }
+
     fun cycleOrientation() {
-        val act = activity ?: return
-        when (act.requestedOrientation) {
+        when (activity.requestedOrientation) {
             ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE -> {
-                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 feedbackText = "حالت عمودی"
             }
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT -> {
-                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 feedbackText = "چرخش خودکار"
             }
             else -> {
-                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                 feedbackText = "حالت افقی"
             }
         }
@@ -429,9 +693,7 @@ private fun VideoPlayerScreen(
 
     LaunchedEffect(Unit) {
         while (true) {
-            if (player.isPlaying) {
-                onSavePosition(player.currentPosition)
-            }
+            if (player.isPlaying) onSavePosition(player.currentPosition)
             delay(5_000)
         }
     }
@@ -461,6 +723,13 @@ private fun VideoPlayerScreen(
         }
     }
 
+    // Subtitle appearance follows the settings chosen in the sheet.
+    SideEffect {
+        playerView.subtitleView?.setFixedTextSize(
+            TypedValue.COMPLEX_UNIT_DIP, activity.subtitleSize.value
+        )
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -474,21 +743,41 @@ private fun VideoPlayerScreen(
                 .scale(zoom)
         )
 
+        // Night mode: amber wash over the picture, like a blue-light filter.
+        if (activity.nightMode.value) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x33FF9E2C))
+            )
+        }
+
         if (!inPip) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .pointerInput(locked) {
-                        detectTapGestures(
-                            onTap = {
-                                if (locked) {
-                                    feedbackText = "صفحه قفل است"
-                                } else {
+                        if (locked) return@pointerInput
+                        coroutineScope {
+                            var boosting = false
+                            detectTapGestures(
+                                onPress = {
+                                    val boostJob = launch {
+                                        delay(420)
+                                        boosting = true
+                                        player.setPlaybackSpeed(2f)
+                                    }
+                                    tryAwaitRelease()
+                                    boostJob.cancel()
+                                    if (boosting) {
+                                        boosting = false
+                                        player.setPlaybackSpeed(currentSpeed)
+                                    }
+                                },
+                                onTap = {
                                     controlsVisible = !controlsVisible
-                                }
-                            },
-                            onDoubleTap = { offset ->
-                                if (!locked) {
+                                },
+                                onDoubleTap = { offset ->
                                     when {
                                         offset.x < size.width / 3f -> {
                                             player.seekTo(
@@ -509,8 +798,8 @@ private fun VideoPlayerScreen(
                                         }
                                     }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
                     .pointerInput(locked) {
                         if (locked) return@pointerInput
@@ -529,12 +818,8 @@ private fun VideoPlayerScreen(
                                 startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
                                 maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                                     .coerceAtLeast(1)
-                                startBrightness = activity?.window?.attributes?.screenBrightness ?: -1f
-                                if (startBrightness < 0f) {
-                                    brightnessLevel = 0.6f
-                                } else {
-                                    brightnessLevel = startBrightness
-                                }
+                                startBrightness = activity.window.attributes.screenBrightness
+                                brightnessLevel = if (startBrightness < 0f) 0.6f else startBrightness
                                 preview = startPos
                             },
                             onDrag = { change, dragAmount ->
@@ -561,11 +846,9 @@ private fun VideoPlayerScreen(
                                         val next = (brightnessLevel - totalY / size.height * 1.2f)
                                             .coerceIn(0.05f, 1f)
                                         brightnessLevel = next
-                                        activity?.window?.let { window ->
-                                            val lp = window.attributes
-                                            lp.screenBrightness = next
-                                            window.attributes = lp
-                                        }
+                                        val lp = activity.window.attributes
+                                        lp.screenBrightness = next
+                                        activity.window.attributes = lp
                                         feedbackText = "روشنایی ${(next * 100).roundToInt()}٪"
                                     }
                                     3 -> {
@@ -580,9 +863,7 @@ private fun VideoPlayerScreen(
                                 }
                             },
                             onDragEnd = {
-                                if (gestureMode == 1) {
-                                    player.seekTo(preview)
-                                }
+                                if (gestureMode == 1) player.seekTo(preview)
                                 gestureMode = 0
                                 dragPreview = null
                             },
@@ -670,10 +951,18 @@ private fun VideoPlayerScreen(
                                 tint = Color.White
                             )
                         }
-                        IconButton(onClick = { locked = true; controlsVisible = false }) {
+                        IconButton(onClick = {
+                            if (lock.hasPin) {
+                                locked = true
+                                controlsVisible = false
+                                feedbackText = "قفل کودک فعال شد"
+                            } else {
+                                feedbackText = "اول در تنظیمات امنیت رمز بگذار"
+                            }
+                        }) {
                             Icon(
                                 imageVector = Icons.Filled.Lock,
-                                contentDescription = "قفل صفحه",
+                                contentDescription = "قفل کودک",
                                 tint = Color.White
                             )
                         }
@@ -788,7 +1077,9 @@ private fun VideoPlayerScreen(
                                 Icon(
                                     imageVector = Icons.Filled.Subtitles,
                                     contentDescription = "زیرنویس",
-                                    tint = if (!subtitleOff) Color(0xFFA78BFA) else Color.White
+                                    tint = if (!subtitleOff || activity.subtitleOn.value) {
+                                        Color(0xFFA78BFA)
+                                    } else Color.White
                                 )
                             }
                             IconButton(onClick = { showSettings = true }) {
@@ -829,6 +1120,14 @@ private fun VideoPlayerScreen(
                                     tint = if (abStart != null) Color(0xFF2DD4BF) else Color.White
                                 )
                             }
+                            if (activity.nightMode.value) {
+                                Icon(
+                                    imageVector = Icons.Filled.NightsStay,
+                                    contentDescription = "حالت شب",
+                                    tint = Color(0xFFFFB74D),
+                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                )
+                            }
                             Spacer(Modifier.weight(1f))
                             Text(
                                 text = if (speed != 1f) "${speed}×" else "",
@@ -855,11 +1154,10 @@ private fun VideoPlayerScreen(
                         .size(52.dp)
                         .clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.5f))
-                        .pointerInput(Unit) {
-                            detectTapGestures(onLongPress = {
-                                locked = false
-                                controlsVisible = true
-                            })
+                        .clickable {
+                            unlockPin = ""
+                            unlockError = null
+                            showUnlock = true
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -889,15 +1187,19 @@ private fun VideoPlayerScreen(
         }
     }
 
+    /* ---------------- sheets ---------------- */
+
     if (showSettings) {
         ModalBottomSheet(
             onDismissRequest = { showSettings = false },
-            sheetState = rememberModalBottomSheetState(),
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = Color(0xFF1A1F2A)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = 620.dp)
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 32.dp)
             ) {
@@ -907,8 +1209,7 @@ private fun VideoPlayerScreen(
                     color = Color.White
                 )
                 Spacer(Modifier.height(14.dp))
-                Text("سرعت", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                Spacer(Modifier.height(8.dp))
+                SheetLabel("سرعت")
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f)) { option ->
                         FilterChip(
@@ -923,38 +1224,26 @@ private fun VideoPlayerScreen(
                 }
 
                 Spacer(Modifier.height(16.dp))
-                Text("نسبت تصویر", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                Spacer(Modifier.height(8.dp))
+                SheetLabel("نسبت تصویر")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT,
-                        onClick = {
-                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                            playerView.resizeMode = resizeMode
-                        },
-                        label = { Text("اصلی") }
-                    )
-                    FilterChip(
-                        selected = resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FILL,
-                        onClick = {
-                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
-                            playerView.resizeMode = resizeMode
-                        },
-                        label = { Text("پر کردن") }
-                    )
-                    FilterChip(
-                        selected = resizeMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
-                        onClick = {
-                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                            playerView.resizeMode = resizeMode
-                        },
-                        label = { Text("برش") }
-                    )
+                    listOf(
+                        AspectRatioFrameLayout.RESIZE_MODE_FIT to "اصلی",
+                        AspectRatioFrameLayout.RESIZE_MODE_FILL to "پر کردن",
+                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "برش"
+                    ).forEach { (mode, label) ->
+                        FilterChip(
+                            selected = resizeMode == mode,
+                            onClick = {
+                                resizeMode = mode
+                                playerView.resizeMode = mode
+                            },
+                            label = { Text(label) }
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(16.dp))
-                Text("بزرگ‌نمایی تصویر", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                Spacer(Modifier.height(8.dp))
+                SheetLabel("بزرگ‌نمایی تصویر")
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(listOf(1f, 1.25f, 1.5f, 2f)) { option ->
                         FilterChip(
@@ -966,8 +1255,7 @@ private fun VideoPlayerScreen(
                 }
 
                 Spacer(Modifier.height(16.dp))
-                Text("چرخش تصویر", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                Spacer(Modifier.height(8.dp))
+                SheetLabel("چرخش تصویر")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(0, 90, 180, 270).forEach { option ->
                         FilterChip(
@@ -976,6 +1264,193 @@ private fun VideoPlayerScreen(
                             label = { Text("$option°") }
                         )
                     }
+                }
+
+                Spacer(Modifier.height(18.dp))
+                SheetDivider()
+                Spacer(Modifier.height(14.dp))
+                SheetLabel("زیرنویس")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            subtitlePicker.launch(
+                                arrayOf(
+                                    "application/x-subrip",
+                                    "text/plain",
+                                    "text/vtt",
+                                    "text/x-ssa",
+                                    "*/*"
+                                )
+                            )
+                        },
+                        label = { Text("انتخاب فایل زیرنویس") }
+                    )
+                    if (activity.subtitleUri.value != null) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { activity.clearSubtitle() },
+                            label = { Text("حذف") }
+                        )
+                    }
+                }
+                if (activity.subtitleUri.value != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "فایل انتخاب‌شده برای این ویدیو یادآوری می‌شود.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.55f)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    SheetLabel("انکودینگ متن")
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(SubtitleTools.charsets) { (value, label) ->
+                            FilterChip(
+                                selected = activity.subtitleCharset.value == value,
+                                onClick = { activity.setSubtitleCharset(value) },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    SheetLabel("تأخیر زیرنویس")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(-500L, -200L, -100L, 100L, 200L, 500L).forEach { delta ->
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    val next = (activity.subtitleShift.value + delta)
+                                        .coerceIn(-30_000L, 30_000L)
+                                    activity.setSubtitleShift(next)
+                                },
+                                label = {
+                                    Text(if (delta > 0) "+${delta / 100}" else "${delta / 100}")
+                                }
+                            )
+                        }
+                        Text(
+                            text = "جاری: ${activity.subtitleShift.value / 100}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFA78BFA)
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    SheetLabel("اندازهٔ زیرنویس")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(14f to "کوچک", 18f to "متوسط", 22f to "بزرگ", 26f to "خیلی بزرگ")
+                            .forEach { (size, label) ->
+                                FilterChip(
+                                    selected = activity.subtitleSize.value == size,
+                                    onClick = { activity.setSubtitleSize(size) },
+                                    label = { Text(label) }
+                                )
+                            }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    SheetLabel("رنگ زیرنویس")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            AndroidColor.WHITE to "سفید",
+                            AndroidColor.YELLOW to "زرد",
+                            AndroidColor.parseColor("#2DD4BF") to "فیروزه‌ای"
+                        ).forEach { (color, label) ->
+                            FilterChip(
+                                selected = activity.subtitleColor.value == color,
+                                onClick = { activity.setSubtitleColor(color) },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(18.dp))
+                SheetDivider()
+                Spacer(Modifier.height(14.dp))
+                SheetLabel("صدا")
+                if (audioOptions.size <= 1) {
+                    Text(
+                        text = "این ویدیو یک ترک صدا دارد.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.6f)
+                    )
+                } else {
+                    audioOptions.forEach { option ->
+                        val selected = option.group.isTrackSelected(option.index)
+                        TrackRowItem(
+                            label = option.label,
+                            selected = selected,
+                            onClick = {
+                                val params = player.trackSelectionParameters.buildUpon()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                                    .setOverrideForType(
+                                        TrackSelectionOverride(
+                                            option.group.mediaTrackGroup,
+                                            option.index
+                                        )
+                                    )
+                                player.trackSelectionParameters = params.build()
+                                showSettings = false
+                            }
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                SheetLabel("تقویت صدا")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0 to "خاموش", 3 to "+۳", 6 to "+۶", 10 to "+۱۰").forEach { (db, label) ->
+                        FilterChip(
+                            selected = activity.boostDb.value == db,
+                            onClick = { activity.setBoost(db) },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(18.dp))
+                SheetDivider()
+                Spacer(Modifier.height(10.dp))
+                ToggleRow(
+                    icon = Icons.Filled.NightsStay,
+                    title = "حالت شب",
+                    subtitle = "نور کم و فیلتر نور آبی برای تماشا در تاریکی",
+                    checked = activity.nightMode.value,
+                    onCheckedChange = { activity.setNightMode(it) }
+                )
+                ToggleRow(
+                    icon = Icons.Filled.MusicNote,
+                    title = "پخش در پس‌زمینه",
+                    subtitle = "اگر از برنامه بیرون بروی، صدا ادامه پیدا می‌کند",
+                    checked = activity.backgroundPlay.value,
+                    onCheckedChange = { activity.setBackgroundPlayback(it) }
+                )
+
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            showSettings = false
+                            onTogglePip()
+                        },
+                        label = { Text("تصویر در تصویر") }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            activity.captureFrame()
+                            showSettings = false
+                        },
+                        label = { Text("عکس از فریم") }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = { showInfo = true },
+                        label = { Text("اطلاعات ویدیو") }
+                    )
                 }
 
                 Spacer(Modifier.height(16.dp))
@@ -1011,59 +1486,6 @@ private fun VideoPlayerScreen(
                         )
                     }
                 }
-
-                Spacer(Modifier.height(16.dp))
-                Text("صدا", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                Spacer(Modifier.height(8.dp))
-                if (audioOptions.size <= 1) {
-                    Text(
-                        text = "این ویدیو یک ترک صدا دارد.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.6f)
-                    )
-                } else {
-                    audioOptions.forEach { option ->
-                        val selected = option.group.isTrackSelected(option.index)
-                        TrackRowItem(
-                            label = option.label,
-                            selected = selected,
-                            onClick = {
-                                val params = player.trackSelectionParameters.buildUpon()
-                                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-                                    .setOverrideForType(
-                                        TrackSelectionOverride(
-                                            option.group.mediaTrackGroup,
-                                            option.index
-                                        )
-                                    )
-                                player.trackSelectionParameters = params.build()
-                                showSettings = false
-                            }
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(16.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .clickable {
-                            showSettings = false
-                            onTogglePip()
-                        }
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.PictureInPictureAlt,
-                        contentDescription = null,
-                        tint = Color.White
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text("تصویر در تصویر", color = Color.White)
-                }
             }
         }
     }
@@ -1077,6 +1499,8 @@ private fun VideoPlayerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 32.dp)
             ) {
@@ -1086,24 +1510,57 @@ private fun VideoPlayerScreen(
                     color = Color.White
                 )
                 Spacer(Modifier.height(8.dp))
-                if (textOptions.isEmpty()) {
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            showTracks = false
+                            subtitlePicker.launch(
+                                arrayOf(
+                                    "application/x-subrip",
+                                    "text/plain",
+                                    "text/vtt",
+                                    "text/x-ssa",
+                                    "*/*"
+                                )
+                            )
+                        },
+                        label = { Text("افزودن زیرنویس از فایل") }
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+
+                if (textOptions.isEmpty() && activity.subtitleUri.value == null) {
                     Text(
-                        text = "زیرنویسی برای این ویدیو پیدا نشد. فایل .srt یا .vtt کنار ویدیو بگذار.",
+                        text = "زیرنویسی داخل فایل نیست. با دکمهٔ بالا یک فایل .srt یا .vtt از گوشی انتخاب کن.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.6f)
                     )
                 } else {
                     TrackRowItem(
                         label = "خاموش",
-                        selected = subtitleOff,
+                        selected = subtitleOff && !activity.subtitleOn.value,
                         onClick = {
                             val params = player.trackSelectionParameters.buildUpon()
                                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                             player.trackSelectionParameters = params.build()
                             subtitleOff = true
+                            activity.subtitleOn.value = false
                             showTracks = false
                         }
                     )
+                    if (activity.subtitleUri.value != null) {
+                        TrackRowItem(
+                            label = "زیرنویس انتخابی (خارجی)",
+                            selected = activity.subtitleOn.value,
+                            onClick = {
+                                activity.subtitleOn.value = true
+                                activity.applySubtitle()
+                                showTracks = false
+                            }
+                        )
+                    }
                     textOptions.forEach { option ->
                         TrackRowItem(
                             label = option.label,
@@ -1119,6 +1576,7 @@ private fun VideoPlayerScreen(
                                     )
                                 player.trackSelectionParameters = params.build()
                                 subtitleOff = false
+                                activity.subtitleOn.value = false
                                 showTracks = false
                             }
                         )
@@ -1126,6 +1584,159 @@ private fun VideoPlayerScreen(
                 }
             }
         }
+    }
+
+    if (showInfo) {
+        val videoFormat = player.videoFormat
+        val audioFormat = player.audioFormat
+        val facts = VideoFacts(
+            resolution = if (videoFormat != null && videoFormat.width > 0) {
+                "${videoFormat.width} × ${videoFormat.height}"
+            } else "نامشخص",
+            videoCodec = videoFormat?.codecs ?: videoFormat?.sampleMimeType ?: "نامشخص",
+            frameRate = videoFormat?.frameRate?.takeIf { it > 0f }
+                ?.let { "${it.roundToInt()} فریم" } ?: "نامشخص",
+            videoBitrate = videoFormat?.bitrate?.takeIf { it > 0 }
+                ?.let { "${it / 1000} kbps" } ?: "نامشخص",
+            audioCodec = audioFormat?.codecs ?: audioFormat?.sampleMimeType ?: "ندارد",
+            audioDetails = audioFormat?.let {
+                "${it.channelCount} کانال · ${it.sampleRate} هرتز"
+            } ?: "ندارد"
+        )
+        AlertDialog(
+            onDismissRequest = { showInfo = false },
+            title = { Text("اطلاعات ویدیو") },
+            text = {
+                Column {
+                    FactRow("رزولوشن", facts.resolution)
+                    FactRow("کدک تصویر", facts.videoCodec)
+                    FactRow("نرخ فریم", facts.frameRate)
+                    FactRow("بیت‌ریت تصویر", facts.videoBitrate)
+                    FactRow("کدک صدا", facts.audioCodec)
+                    FactRow("مشخصات صدا", facts.audioDetails)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showInfo = false }) { Text("باشه") }
+            }
+        )
+    }
+
+    if (showUnlock) {
+        AlertDialog(
+            onDismissRequest = { showUnlock = false },
+            title = { Text("باز کردن قفل کودک") },
+            text = {
+                Column {
+                    Text(
+                        text = "رمز چهاررقمی برنامه را وارد کن.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = unlockPin,
+                        onValueChange = {
+                            unlockPin = it.filter { c -> c.isDigit() }.take(4)
+                            unlockError = null
+                        },
+                        label = { Text("رمز") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.NumberPassword
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (unlockError != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = unlockError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (unlockPin.length == 4 && lock.verifyPin(unlockPin)) {
+                        locked = false
+                        controlsVisible = true
+                        showUnlock = false
+                    } else {
+                        unlockError = "رمز درست نیست"
+                    }
+                }) { Text("باز کن") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUnlock = false }) { Text("انصراف") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SheetLabel(text: String) {
+    Text(text = text, style = MaterialTheme.typography.labelLarge, color = Color.White)
+    Spacer(Modifier.height(8.dp))
+}
+
+@Composable
+private fun SheetDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(Color.White.copy(alpha = 0.10f))
+    )
+}
+
+@Composable
+private fun ToggleRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = Color.White)
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, color = Color.White, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = subtitle,
+                color = Color.White.copy(alpha = 0.55f),
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun FactRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium
+        )
     }
 }
 

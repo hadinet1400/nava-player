@@ -255,6 +255,40 @@ class LibraryStore(context: Context) {
         get() = prefs.getInt(KEY_SLEEP, 0)
         set(value) = prefs.edit().putInt(KEY_SLEEP, value).apply()
 
+    // ---------- video player preferences ----------
+
+    /** Keep the video's audio running when the app goes to the background. */
+    var backgroundPlayback: Boolean
+        get() = prefs.getBoolean(KEY_BG_PLAY, true)
+        set(value) = prefs.edit().putBoolean(KEY_BG_PLAY, value).apply()
+
+    /** Amber overlay + lower brightness for watching in the dark. */
+    var nightMode: Boolean
+        get() = prefs.getBoolean(KEY_NIGHT_MODE, false)
+        set(value) = prefs.edit().putBoolean(KEY_NIGHT_MODE, value).apply()
+
+    /** Loudness boost in the video player, in decibels (0 = off). */
+    var videoBoostDb: Int
+        get() = prefs.getInt(KEY_VIDEO_BOOST, 0)
+        set(value) = prefs.edit().putInt(KEY_VIDEO_BOOST, value).apply()
+
+    /** Remembered external subtitle for a video, so it reloads next time. */
+    fun subtitleFor(videoId: Long): String? =
+        prefs.getString("sub_$videoId", null)?.takeIf { it.isNotBlank() }
+
+    fun setSubtitleFor(videoId: Long, uri: String?) {
+        if (uri == null) prefs.edit().remove("sub_$videoId").apply()
+        else prefs.edit().putString("sub_$videoId", uri).apply()
+    }
+
+    /** Charset used to decode the saved subtitle, e.g. windows-1256. */
+    fun subtitleCharsetFor(videoId: Long): String =
+        prefs.getString("subcs_$videoId", "UTF-8").orEmpty().ifBlank { "UTF-8" }
+
+    fun setSubtitleCharsetFor(videoId: Long, charset: String) {
+        prefs.edit().putString("subcs_$videoId", charset).apply()
+    }
+
     var lastVideoId: Long
         get() = prefs.getLong(KEY_LAST_VIDEO, -1L)
         set(value) = prefs.edit().putLong(KEY_LAST_VIDEO, value).apply()
@@ -281,6 +315,9 @@ class LibraryStore(context: Context) {
         private const val KEY_LAST_VIDEO = "last_video"
         private const val KEY_LAST_VIDEO_POS = "last_video_pos"
         private const val KEY_LINKS = "recent_links"
+        private const val KEY_BG_PLAY = "video_bg_play"
+        private const val KEY_NIGHT_MODE = "video_night_mode"
+        private const val KEY_VIDEO_BOOST = "video_boost_db"
         private const val KEY_ACCENT = "accent_theme"
         private const val KEY_PLAYER_STYLE = "player_style"
         private const val KEY_EXPORT_FORMAT = "export_format"

@@ -218,4 +218,41 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         val map = _tracks.value.associateBy { it.id }
         return playlist.trackIds.mapNotNull { map[it] }
     }
+
+    // ---------- M3U import / export ----------
+
+    /** Standard M3U text for a playlist, one absolute path per line. */
+    fun exportM3u(playlist: Playlist): String {
+        val builder = StringBuilder("#EXTM3U\n")
+        playlistTracks(playlist).forEach { track ->
+            val seconds = (track.durationMs / 1000L).coerceAtLeast(0L)
+            builder.append("#EXTINF:$seconds,${track.artist} - ${track.title}\n")
+            builder.append(track.uri.toString()).append('\n')
+        }
+        return builder.toString()
+    }
+
+    /**
+     * Creates a playlist from M3U text. Entries are matched by their URI, or
+     * by the file name at the end of the path, which is what most exported
+     * lists contain. Returns how many tracks were matched.
+     */
+    fun importM3u(name: String, text: String): Int {
+        val clean = name.trim().ifBlank { "پلی‌لیست واردشده" }
+        if (!store.createPlaylist(clean)) return 0
+        val library = _tracks.value
+        var added = 0
+        text.lineSequence().forEach { raw ->
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#")) return@forEach
+            val file = line.substringAfterLast('/').substringAfterLast('\\')
+            val match = library.firstOrNull { track ->
+                track.uri.toString() == line ||
+                    (file.isNotBlank() && track.uri.toString().endsWith(file))
+            }
+            if (match != null && store.addToPlaylist(clean, match.id)) added++
+        }
+        _playlists.value = store.playlists()
+        return added
+    }
 }
