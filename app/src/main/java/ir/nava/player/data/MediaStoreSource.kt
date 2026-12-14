@@ -37,8 +37,16 @@ object MediaStoreSource {
             MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.DATE_ADDED,
-            MediaStore.Audio.Media.MIME_TYPE
+            MediaStore.Audio.Media.MIME_TYPE,
+            MediaStore.Audio.Media.TRACK,
+            MediaStore.Audio.Media.YEAR,
+            MediaStore.Audio.Media.DISPLAY_NAME
         )
+        // The GENRE column only exists from Android 11; asking for it on an
+        // older device makes the whole query fail.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            projection.add(MediaStore.Audio.Media.GENRE)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             projection.add(MediaStore.Audio.Media.RELATIVE_PATH)
         } else {
@@ -61,6 +69,14 @@ object MediaStoreSource {
                 val durCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                 val dateCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
                 val mimeCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
+                val trackCol = c.getColumnIndex(MediaStore.Audio.Media.TRACK)
+                val yearCol = c.getColumnIndex(MediaStore.Audio.Media.YEAR)
+                val genreCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    c.getColumnIndex(MediaStore.Audio.Media.GENRE)
+                } else {
+                    -1
+                }
+                val nameCol = c.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
                 val pathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     c.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
                 } else {
@@ -87,7 +103,13 @@ object MediaStoreSource {
                             durationMs = c.getLong(durCol),
                             folder = folder,
                             dateAdded = c.getLong(dateCol) * 1000L,
-                            mimeType = c.getString(mimeCol).orEmpty()
+                            mimeType = c.getString(mimeCol).orEmpty(),
+                            // MediaStore packs disc and track as disc*1000+track.
+                            trackNumber = if (trackCol >= 0) c.getInt(trackCol) % 1000 else 0,
+                            year = if (yearCol >= 0) c.getInt(yearCol) else 0,
+                            genre = if (genreCol >= 0) c.getString(genreCol)?.trim().orEmpty()
+                            else "",
+                            fileName = if (nameCol >= 0) c.getString(nameCol).orEmpty() else ""
                         )
                     )
                 }

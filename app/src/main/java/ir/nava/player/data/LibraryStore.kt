@@ -304,6 +304,74 @@ class LibraryStore(context: Context) {
         get() = prefs.getInt(KEY_SLEEP, 0)
         set(value) = prefs.edit().putInt(KEY_SLEEP, value).apply()
 
+    // ---------- playback behaviour ----------
+
+    /**
+     * Keep the music running while a camera app is recording. Android gives
+     * the camera a transient audio focus request, which normally pauses
+     * every player; Nava ignores that loss while a camera is busy.
+     */
+    var keepPlayingDuringCamera: Boolean
+        get() = prefs.getBoolean(KEY_CAMERA_KEEP, true)
+        set(value) = prefs.edit().putBoolean(KEY_CAMERA_KEEP, value).apply()
+
+    /** Fade length in milliseconds around play/pause and track changes. */
+    var fadeMs: Int
+        get() = prefs.getInt(KEY_FADE_MS, 600)
+        set(value) = prefs.edit().putInt(KEY_FADE_MS, value).apply()
+
+    /** Ramp the volume down at the end of a track and up at the start. */
+    var crossfadeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CROSSFADE, false)
+        set(value) = prefs.edit().putBoolean(KEY_CROSSFADE, value).apply()
+
+    var crossfadeMs: Int
+        get() = prefs.getInt(KEY_CROSSFADE_MS, 2500)
+        set(value) = prefs.edit().putInt(KEY_CROSSFADE_MS, value).apply()
+
+    /** Pitch multiplier applied to playback, 1.0 = original. */
+    var pitch: Float
+        get() = prefs.getFloat(KEY_PITCH, 1f).takeIf { it in 0.5f..2f } ?: 1f
+        set(value) = prefs.edit().putFloat(KEY_PITCH, value).apply()
+
+    // ---------- bookmarks ----------
+
+    /** A saved position inside a track. */
+    data class Bookmark(val trackId: Long, val positionMs: Long, val label: String)
+
+    fun bookmarks(trackId: Long): List<Bookmark> {
+        val raw = prefs.getString("marks_$trackId", null) ?: return emptyList()
+        return runCatching {
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).mapNotNull { i ->
+                val obj = array.optJSONObject(i) ?: return@mapNotNull null
+                Bookmark(
+                    trackId = trackId,
+                    positionMs = obj.optLong("pos"),
+                    label = obj.optString("label")
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun addBookmark(trackId: Long, positionMs: Long, label: String) {
+        val list = bookmarks(trackId) + Bookmark(trackId, positionMs, label)
+        val array = org.json.JSONArray()
+        list.forEach {
+            array.put(org.json.JSONObject().put("pos", it.positionMs).put("label", it.label))
+        }
+        prefs.edit().putString("marks_$trackId", array.toString()).apply()
+    }
+
+    fun removeBookmark(trackId: Long, positionMs: Long) {
+        val list = bookmarks(trackId).filterNot { it.positionMs == positionMs }
+        val array = org.json.JSONArray()
+        list.forEach {
+            array.put(org.json.JSONObject().put("pos", it.positionMs).put("label", it.label))
+        }
+        prefs.edit().putString("marks_$trackId", array.toString()).apply()
+    }
+
     // ---------- video player preferences ----------
 
     /** Keep the video's audio running when the app goes to the background. */
@@ -376,6 +444,11 @@ class LibraryStore(context: Context) {
         private const val KEY_HIDDEN = "hidden_tracks"
         private const val KEY_LAST_TITLE = "last_title"
         private const val KEY_LAST_ARTIST = "last_artist"
+        private const val KEY_CAMERA_KEEP = "camera_keep_playing"
+        private const val KEY_FADE_MS = "fade_ms"
+        private const val KEY_CROSSFADE = "crossfade_enabled"
+        private const val KEY_CROSSFADE_MS = "crossfade_ms"
+        private const val KEY_PITCH = "playback_pitch"
         private const val KEY_BG_PLAY = "video_bg_play"
         private const val KEY_NIGHT_MODE = "video_night_mode"
         private const val KEY_VIDEO_BOOST = "video_boost_db"

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.filled.PersonOff
@@ -73,6 +74,11 @@ fun PrivacySettingsScreen(
                 icon = Icons.Filled.Lyrics,
                 title = "متن ترانه و آهنگ‌های پنهان",
                 body = "متنی که می‌نویسی و فهرست آهنگ‌های پنهان فقط در حافظهٔ خصوصی برنامه روی همین گوشی ذخیره می‌شود."
+            )
+            PrivacyPoint(
+                icon = Icons.Filled.Tag,
+                title = "تغییر تگ‌ها",
+                body = "تغییر عنوان، خواننده یا شمارهٔ ترک فقط با اجازهٔ خودت و توسط سیستم اندروید روی همان فایل انجام می‌شود؛ فایل جابه‌جا یا کپی نمی‌شود."
             )
             PrivacyPoint(
                 icon = Icons.Filled.Widgets,

@@ -32,6 +32,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -103,6 +105,8 @@ fun PlayerOptionsSheet(
     var message by remember { mutableStateOf<String?>(null) }
     var coverVersion by remember { mutableStateOf(0) }
     var showLyrics by remember { mutableStateOf(false) }
+    var showMarks by remember { mutableStateOf(false) }
+    var marksVersion by remember { mutableStateOf(0) }
 
     val deleteMedia = rememberMediaDeleter { removed ->
         if (removed) {
@@ -320,6 +324,9 @@ fun PlayerOptionsSheet(
                 OptionRow(Icons.Filled.Lyrics, "متن آهنگ") {
                     showLyrics = true
                 }
+                OptionRow(Icons.Filled.Bookmarks, "نشانک‌ها") {
+                    showMarks = true
+                }
                 OptionRow(Icons.Filled.Edit, "ویرایش اطلاعات آهنگ") {
                     showEditInfo = true
                 }
@@ -370,6 +377,23 @@ fun PlayerOptionsSheet(
                 )
             }
         }
+    }
+
+    if (showMarks && track != null) {
+        BookmarksSheet(
+            track = track,
+            player = player,
+            version = marksVersion,
+            onAdd = {
+                player.addBookmark(track.id)
+                marksVersion++
+            },
+            onDelete = { position ->
+                player.removeBookmark(track.id, position)
+                marksVersion++
+            },
+            onDismiss = { showMarks = false }
+        )
     }
 
     if (showLyrics && track != null) {
@@ -531,4 +555,107 @@ private fun DeleteConfirmDialog(
             TextButton(onClick = onDismiss) { Text("انصراف") }
         }
     )
+}
+
+/** Saved positions inside one track, with a shortcut to add the current one. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BookmarksSheet(
+    track: AudioTrack,
+    player: PlayerViewModel,
+    version: Int,
+    onAdd: () -> Unit,
+    onDelete: (Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val marks = remember(track.id, version) { player.bookmarks(track.id) }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp)
+        ) {
+            Text(
+                text = "نشانک‌های «${track.title}»",
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onAdd() }
+                    .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.BookmarkAdd,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = "ثبت موقعیت فعلی پخش",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (marks.isEmpty()) {
+                Text(
+                    text = "هنوز نشانکی برای این آهنگ ثبت نشده.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                marks.forEach { mark ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                player.seekTo(mark.positionMs)
+                                onDismiss()
+                            }
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = formatMark(mark.positionMs),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = mark.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "حذف",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onDelete(mark.positionMs) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatMark(ms: Long): String {
+    val total = ms / 1000
+    val minutes = total / 60
+    val seconds = total % 60
+    return "%d:%02d".format(minutes, seconds)
 }

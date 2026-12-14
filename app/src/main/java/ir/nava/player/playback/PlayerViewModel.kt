@@ -33,6 +33,7 @@ data class PlayerUiState(
     val shuffle: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val speed: Float = 1f,
+    val pitch: Float = 1f,
     val hasNext: Boolean = false,
     val hasPrevious: Boolean = false,
     val queueSize: Int = 0
@@ -100,6 +101,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 val c = future.get()
                 controller = c
                 c.addListener(listener)
+                // Restore the user's pitch preference for this session.
+                c.playbackParameters = c.playbackParameters.withPitch(store.pitch)
                 refresh(c)
             }
         }, ContextCompat.getMainExecutor(context))
@@ -131,6 +134,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             shuffle = c.shuffleModeEnabled,
             repeatMode = c.repeatMode,
             speed = c.playbackParameters.speed,
+            pitch = c.playbackParameters.pitch,
             hasNext = c.hasNextMediaItem(),
             hasPrevious = c.hasPreviousMediaItem(),
             queueSize = c.mediaItemCount
@@ -217,46 +221,19 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- transport ----------
 
-    private var fadeJob: Job? = null
-
-    /** Ramps the volume so play/pause does not click or cut abruptly. */
-    private fun fadeTo(target: Float, then: () -> Unit) {
-        val c = controller ?: return
-        fadeJob?.cancel()
-        fadeJob = viewModelScope.launch {
-            val start = c.volume
-            val steps = 8
-            for (i in 1..steps) {
-                c.volume = start + (target - start) * (i.toFloat() / steps)
-                delay(22)
-            }
-            c.volume = target
-            then()
-        }
-    }
-
     fun togglePlayPause() {
         val c = controller ?: return
         if (c.isPlaying) {
-            fadeTo(0f) {
-                c.pause()
-                c.volume = 1f
-            }
+            c.pause()
         } else {
             if (c.playbackState == Player.STATE_IDLE) c.prepare()
-            c.volume = 0f
             c.play()
-            fadeTo(1f) { }
         }
     }
 
     /** Pauses without forgetting the queue, used before a video starts. */
     fun pause() {
-        val c = controller ?: return
-        fadeTo(0f) {
-            c.pause()
-            c.volume = 1f
-        }
+        controller?.pause()
     }
 
     fun next() = controller?.seekToNextMediaItem()
@@ -290,8 +267,32 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setSpeed(speed: Float) {
-        controller?.setPlaybackSpeed(speed)
+        val c = controller ?: return
+        c.playbackParameters = c.playbackParameters.withSpeed(speed)
         refresh(controller)
+    }
+
+    /** Changes pitch without touching the tempo. */
+    fun setPitch(pitch: Float) {
+        val c = controller ?: return
+        store.pitch = pitch
+        c.playbackParameters = c.playbackParameters.withPitch(pitch.coerceIn(0.5f, 2f))
+        refresh(controller)
+    }
+
+    // ---------- bookmarks ----------
+
+    fun bookmarks(trackId: Long) = store.bookmarks(trackId)
+
+    fun addBookmark(trackId: Long, label: String? = null) {
+        val position = currentPosition()
+        if (position <= 0L) return
+        val text = label?.takeIf { it.isNotBlank() } ?: "نشانک ${bookmarks(trackId).size + 1}"
+        store.addBookmark(trackId, position, text)
+    }
+
+    fun removeBookmark(trackId: Long, positionMs: Long) {
+        store.removeBookmark(trackId, positionMs)
     }
 
     // ---------- sleep timer ----------

@@ -14,6 +14,12 @@ data class AudioTrack(
     val folder: String,
     val dateAdded: Long,
     val mimeType: String,
+    /** Track number from the file tag; 0 when the file has none. */
+    val trackNumber: Int = 0,
+    /** Release year from the tag; 0 when unknown. */
+    val year: Int = 0,
+    val genre: String = "",
+    val fileName: String = "",
     /** Path of a cover the user picked, which wins over the album artwork. */
     val customArtwork: String? = null
 ) {
@@ -42,6 +48,11 @@ data class Playlist(
 enum class SortOrder(val label: String) {
     TITLE("عنوان"),
     ARTIST("خواننده"),
+    ALBUM("آلبوم"),
+    TRACK("شماره ترک"),
+    YEAR("سال"),
+    GENRE("ژانر"),
+    FILE_NAME("نام فایل"),
     NEWEST("تازه‌ترین"),
     DURATION("مدت زمان")
 }

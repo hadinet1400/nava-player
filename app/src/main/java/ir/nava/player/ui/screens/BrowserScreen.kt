@@ -54,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,12 +68,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ir.nava.player.data.LinkEntry
+import ir.nava.player.data.StreamPlaylist
 import ir.nava.player.playback.PlayerViewModel
 import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.theme.LocalNavaGradient
 import ir.nava.player.ui.theme.LocalOnNavaGradient
 import ir.nava.player.ui.theme.NavaColors
 import ir.nava.player.ui.video.VideoPlayerActivity
+import kotlinx.coroutines.launch
 
 private val linkFilters = listOf(
     "all" to "همه",
@@ -107,11 +110,9 @@ fun BrowserScreen(
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
 
-    fun play(url: String, title: String, entryKind: String) {
-        if (!url.startsWith("http://") && !url.startsWith("https://")) {
-            error = "لینک باید با http یا https شروع شود."
-            return
-        }
+    val scope = rememberCoroutineScope()
+
+    fun startStream(url: String, title: String, entryKind: String) {
         error = null
         val entry = LinkEntry(url = url, title = title, kind = entryKind)
         library.addLink(entry)
@@ -121,6 +122,30 @@ fun BrowserScreen(
         } else {
             context.startActivity(VideoPlayerActivity.intentForUrl(context, url, title))
         }
+    }
+
+    fun play(url: String, title: String, entryKind: String) {
+        if (!url.startsWith("http://") && !url.startsWith("https://")) {
+            error = "لینک باید با http یا https شروع شود."
+            return
+        }
+        // Radio stations hand out a small .pls/.xspf/.m3u file; open it first.
+        if (StreamPlaylist.isPlaylistFile(url)) {
+            scope.launch {
+                val resolved = StreamPlaylist.resolve(url)
+                if (resolved == null) {
+                    error = "این فایل پلی‌لیست خوانده نشد."
+                } else {
+                    startStream(
+                        resolved,
+                        LinkEntry.titleFor(resolved).ifBlank { title },
+                        LinkEntry.detectKind(resolved)
+                    )
+                }
+            }
+            return
+        }
+        startStream(url, title, entryKind)
     }
 
     fun save(url: String) {
@@ -397,7 +422,7 @@ fun BrowserScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "لینک مستقیم فایل صوتی (MP3، M4A، FLAC، OGG) یا ویدیویی (MP4، MKV، WebM، MOV) و پخش‌های HLS با پسوند m3u8 یا DASH با پسوند mpd. لینک صفحه‌های وب مثل یوتیوب مستقیم نیست و پخش نمی‌شود.",
+                    text = "لینک مستقیم فایل صوتی (MP3، M4A، FLAC، OGG) یا ویدیویی (MP4، MKV، WebM، MOV)، پخش‌های HLS با پسوند m3u8 یا DASH با پسوند mpd، و پلی‌لیست‌های رادیو با پسوند pls، xspf یا m3u. لینک صفحه‌های وب مثل یوتیوب مستقیم نیست و پخش نمی‌شود.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

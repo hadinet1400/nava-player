@@ -24,6 +24,10 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Tag
+import androidx.compose.material.icons.filled.Numbers
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -53,6 +57,8 @@ import ir.nava.player.ui.components.AlbumArt
 import ir.nava.player.ui.components.EmptyState
 import ir.nava.player.ui.components.NavaSearchField
 import ir.nava.player.ui.components.TrackActionsHost
+import ir.nava.player.ui.components.TagEditorSheet
+import ir.nava.player.ui.components.TagMode
 import ir.nava.player.ui.components.TrackRow
 
 private enum class LibraryTab(val label: String, val icon: ImageVector) {
@@ -77,6 +83,10 @@ fun SongsScreen(
     var optionsTrack by remember { mutableStateOf<AudioTrack?>(null) }
     var tab by remember { mutableStateOf(LibraryTab.ALL) }
     var openGroup by remember { mutableStateOf<String?>(null) }
+    var selecting by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var tagTargets by remember { mutableStateOf<List<AudioTrack>?>(null) }
+    var tagMode by remember { mutableStateOf(TagMode.EDIT) }
 
     val searched = remember(tracks, query) {
         if (query.isBlank()) {
@@ -94,7 +104,19 @@ fun SongsScreen(
     val sorted = remember(searched, sort) {
         when (sort) {
             SortOrder.TITLE -> searched.sortedBy { it.title }
-            SortOrder.ARTIST -> searched.sortedBy { it.artist }
+            SortOrder.ARTIST -> searched.sortedWith(compareBy({ it.artist }, { it.title }))
+            SortOrder.ALBUM -> searched.sortedWith(
+                compareBy({ it.album }, { it.trackNumber.takeIf { n -> n > 0 } ?: Int.MAX_VALUE }, { it.title })
+            )
+            // Sorting by track number is what car stereos and TVs do.
+            SortOrder.TRACK -> searched.sortedWith(
+                compareBy({ it.trackNumber.takeIf { n -> n > 0 } ?: Int.MAX_VALUE }, { it.title })
+            )
+            SortOrder.YEAR -> searched.sortedWith(
+                compareBy({ it.year.takeIf { y -> y > 0 } ?: Int.MAX_VALUE }, { it.album }, { it.trackNumber })
+            )
+            SortOrder.GENRE -> searched.sortedWith(compareBy({ it.genre }, { it.artist }))
+            SortOrder.FILE_NAME -> searched.sortedBy { it.fileName.lowercase() }
             SortOrder.NEWEST -> searched.sortedByDescending { it.dateAdded }
             SortOrder.DURATION -> searched.sortedByDescending { it.durationMs }
         }
@@ -108,6 +130,11 @@ fun SongsScreen(
             LibraryTab.ALL -> { _ -> "" }
         }
         sorted.groupBy(key).toList().sortedBy { it.first }
+            .map { (name, list) ->
+                name to if (tab == LibraryTab.ALBUM) {
+                    list.sortedBy { it.trackNumber.takeIf { n -> n > 0 } ?: Int.MAX_VALUE }
+                } else list
+            }
     }
 
     val openGroupTracks = remember(sorted, openGroup) {
@@ -153,6 +180,60 @@ fun SongsScreen(
 
         val showingGroup = openGroup != null && tab != LibraryTab.ALL
         val list = if (showingGroup) openGroupTracks.orEmpty() else sorted
+
+        if (selecting) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${selectedIds.size} انتخاب‌شده",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.weight(1f)
+                )
+                SelectionAction(
+                    icon = Icons.Filled.Tag,
+                    label = "تگ",
+                    enabled = selectedIds.isNotEmpty()
+                ) {
+                    tagMode = TagMode.EDIT
+                    tagTargets = list.filter { selectedIds.contains(it.id) }
+                }
+                SelectionAction(
+                    icon = Icons.Filled.Numbers,
+                    label = "شماره",
+                    enabled = selectedIds.isNotEmpty()
+                ) {
+                    tagMode = TagMode.NUMBER
+                    tagTargets = list.filter { selectedIds.contains(it.id) }
+                }
+                SelectionAction(
+                    icon = Icons.Filled.Check,
+                    label = "همه",
+                    enabled = true
+                ) {
+                    selectedIds = if (selectedIds.size == list.size) {
+                        emptySet()
+                    } else {
+                        list.map { it.id }.toSet()
+                    }
+                }
+                SelectionAction(
+                    icon = Icons.Filled.Close,
+                    label = "بستن",
+                    enabled = true
+                ) {
+                    selecting = false
+                    selectedIds = emptySet()
+                }
+            }
+        }
 
         Row(
             modifier = Modifier
@@ -264,11 +345,24 @@ fun SongsScreen(
                     TrackRow(
                         track = track,
                         isFavorite = favorites.contains(track.id),
+                        selectionMode = selecting,
+                        selected = selectedIds.contains(track.id),
                         onClick = {
-                            player.playTracks(list, index)
-                            onOpenPlayer()
+                            if (selecting) {
+                                selectedIds = if (selectedIds.contains(track.id)) {
+                                    selectedIds - track.id
+                                } else {
+                                    selectedIds + track.id
+                                }
+                            } else {
+                                player.playTracks(list, index)
+                                onOpenPlayer()
+                            }
                         },
-                        onLongClick = { optionsTrack = track },
+                        onLongClick = {
+                            selecting = true
+                            selectedIds = selectedIds + track.id
+                        },
                         onMore = { optionsTrack = track },
                         modifier = Modifier
                             .padding(horizontal = 12.dp)
@@ -277,6 +371,19 @@ fun SongsScreen(
                 }
             }
         }
+    }
+
+    tagTargets?.let { targets ->
+        TagEditorSheet(
+            tracks = targets,
+            library = library,
+            mode = tagMode,
+            onDismiss = {
+                tagTargets = null
+                selecting = false
+                selectedIds = emptySet()
+            }
+        )
     }
 
     optionsTrack?.let { track ->
@@ -356,5 +463,31 @@ private fun GroupRow(
                 modifier = Modifier.size(18.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun SelectionAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val tint = if (enabled) MaterialTheme.colorScheme.onPrimaryContainer
+    else MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.4f)
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = tint)
     }
 }

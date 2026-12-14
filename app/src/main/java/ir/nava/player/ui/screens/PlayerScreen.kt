@@ -541,6 +541,25 @@ fun PlayerScreen(
                         }
                     )
                 }
+
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "زیر و بمی صدا (مستقل از سرعت)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0.9f to "۰٫۹", 1f to "عادی", 1.1f to "۱٫۱", 1.2f to "۱٫۲")
+                        .forEach { (value, label) ->
+                            val selected = kotlin.math.abs(state.pitch - value) < 0.01f
+                            FilterChip(
+                                selected = selected,
+                                onClick = { player.setPitch(value) },
+                                label = { Text(label) }
+                            )
+                        }
+                }
             }
         }
     }
