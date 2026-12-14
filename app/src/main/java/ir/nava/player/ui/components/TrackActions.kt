@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
@@ -151,6 +152,10 @@ fun TrackActionsHost(
                 )
                 onDismiss()
             }
+            ActionRow(Icons.Filled.VisibilityOff, "پنهان کردن از کتابخانه") {
+                library.hideTrack(track.id)
+                onDismiss()
+            }
             ActionRow(Icons.Filled.Delete, "حذف از گوشی", danger = true) {
                 confirmDelete = true
             }
@@ -231,7 +236,12 @@ fun TrackActionsHost(
     }
 
     if (showLyrics) {
-        LyricsHost(track = track, onDismiss = { showLyrics = false })
+        LyricsHost(
+            track = track,
+            library = library,
+            player = player,
+            onDismiss = { showLyrics = false }
+        )
     }
 
     if (showCreateDialog) {

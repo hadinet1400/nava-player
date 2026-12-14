@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Image
@@ -101,6 +102,7 @@ fun PlayerOptionsSheet(
     var confirmDelete by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var coverVersion by remember { mutableStateOf(0) }
+    var showLyrics by remember { mutableStateOf(false) }
 
     val deleteMedia = rememberMediaDeleter { removed ->
         if (removed) {
@@ -315,6 +317,9 @@ fun PlayerOptionsSheet(
             OptionRow(Icons.Filled.Tune, "اکولایزر") { onOpenEq() }
 
             if (track != null) {
+                OptionRow(Icons.Filled.Lyrics, "متن آهنگ") {
+                    showLyrics = true
+                }
                 OptionRow(Icons.Filled.Edit, "ویرایش اطلاعات آهنگ") {
                     showEditInfo = true
                 }
@@ -365,6 +370,15 @@ fun PlayerOptionsSheet(
                 )
             }
         }
+    }
+
+    if (showLyrics && track != null) {
+        LyricsHost(
+            track = track,
+            library = library,
+            player = player,
+            onDismiss = { showLyrics = false }
+        )
     }
 
     if (showEditInfo && track != null) {

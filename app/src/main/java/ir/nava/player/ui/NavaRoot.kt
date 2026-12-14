@@ -169,9 +169,10 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
         bottomBar = {
             if (showChrome) {
                 Column {
-                    // The videos tab is for watching; the music mini player
-                    // would only get in the way there.
-                    if (route != "videos") {
+                    // The mini player only belongs on the browsing tabs.
+                    // Watching a video, opening a link or changing settings
+                    // should not have music controls floating above them.
+                    if (route != "videos" && route != "browser" && route != "settings") {
                         MiniPlayer(
                             state = state,
                             positionMs = position,

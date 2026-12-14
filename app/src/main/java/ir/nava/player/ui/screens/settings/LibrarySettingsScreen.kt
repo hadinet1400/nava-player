@@ -20,9 +20,12 @@ import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,6 +41,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardOptions
+import ir.nava.player.security.AppLock
 import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.components.SettingsGroup
 import ir.nava.player.ui.components.SettingsPage
@@ -64,7 +71,25 @@ fun LibrarySettingsScreen(
     var confirmLinks by remember { mutableStateOf(false) }
     var importMessage by remember { mutableStateOf<String?>(null) }
 
+    var hidden by remember { mutableStateOf(library.hiddenTracks()) }
+    var showHidden by remember { mutableStateOf(false) }
+    var askPin by remember { mutableStateOf(false) }
+    var pin by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf<String?>(null) }
+
+    fun openHidden() {
+        hidden = library.hiddenTracks()
+        if (lock.hasPin) {
+            pin = ""
+            pinError = null
+            askPin = true
+        } else {
+            showHidden = true
+        }
+    }
+
     val context = LocalContext.current
+    val lock = remember { AppLock(context) }
     val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -135,6 +160,20 @@ fun LibrarySettingsScreen(
 
         Spacer(Modifier.height(14.dp))
 
+        SettingsGroup(title = "آهنگ‌های پنهان") {
+            ActionTile(
+                icon = Icons.Filled.VisibilityOff,
+                title = "آهنگ‌های پنهان (${hidden.size})",
+                subtitle = "آهنگ‌هایی که از کتابخانه پنهان کرده‌ای؛ فایل‌ها روی گوشی می‌مانند",
+                onClick = { openHidden() }
+            )
+            SettingsSectionHint(
+                "برای پنهان کردن، در منوی هر آهنگ «پنهان کردن از کتابخانه» را بزن. اگر رمز برنامه فعال باشد، دیدن این فهرست هم رمز می‌خواهد."
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+
         SettingsGroup(title = "پلی‌لیست M3U") {
             ActionTile(
                 icon = Icons.Filled.PlaylistAdd,
@@ -197,6 +236,121 @@ fun LibrarySettingsScreen(
                 }
             )
         }
+    }
+
+    if (askPin) {
+        AlertDialog(
+            onDismissRequest = { askPin = false },
+            title = { Text("دیدن آهنگ‌های پنهان") },
+            text = {
+                Column {
+                    Text(
+                        text = "رمز چهاررقمی برنامه را وارد کن.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = pin,
+                        onValueChange = {
+                            pin = it.filter { c -> c.isDigit() }.take(4)
+                            pinError = null
+                        },
+                        label = { Text("رمز") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (pinError != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = pinError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (pin.length == 4 && lock.verifyPin(pin)) {
+                        askPin = false
+                        hidden = library.hiddenTracks()
+                        showHidden = true
+                    } else {
+                        pinError = "رمز درست نیست"
+                    }
+                }) { Text("باز کن") }
+            },
+            dismissButton = {
+                TextButton(onClick = { askPin = false }) { Text("انصراف") }
+            }
+        )
+    }
+
+    if (showHidden) {
+        AlertDialog(
+            onDismissRequest = { showHidden = false },
+            title = { Text("آهنگ‌های پنهان") },
+            text = {
+                Column {
+                    if (hidden.isEmpty()) {
+                        Text(
+                            text = "آهنگ پنهانی نداری.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    } else {
+                        hidden.take(12).forEach { track ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = track.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = track.artist,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                                TextButton(onClick = {
+                                    library.unhideTrack(track.id)
+                                    hidden = library.hiddenTracks()
+                                }) { Text("نمایش") }
+                            }
+                        }
+                        if (hidden.size > 12) {
+                            Text(
+                                text = "و ${hidden.size - 12} آهنگ دیگر",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (hidden.isNotEmpty()) {
+                    TextButton(onClick = {
+                        library.clearHiddenTracks()
+                        hidden = emptyList()
+                        showHidden = false
+                    }) { Text("نمایش همه") }
+                } else {
+                    TextButton(onClick = { showHidden = false }) { Text("باشه") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showHidden = false }) { Text("بستن") }
+            }
+        )
     }
 
     if (confirmHistory) {

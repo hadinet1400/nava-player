@@ -26,6 +26,11 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     val store = LibraryStore(context)
 
     private val _tracks = MutableStateFlow<List<AudioTrack>>(emptyList())
+
+    /** Everything MediaStore returned, including tracks hidden by the user. */
+    private val _allTracks = MutableStateFlow<List<AudioTrack>>(emptyList())
+
+    /** What the library shows: hidden tracks are filtered out. */
     val tracks: StateFlow<List<AudioTrack>> = _tracks.asStateFlow()
 
     private val _videos = MutableStateFlow<List<VideoItem>>(emptyList())
@@ -72,7 +77,8 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                     track.copy(customArtwork = store.customArtworkPath(track.id))
                 }
             val video = runCatching { MediaStoreSource.loadVideo(context) }.getOrDefault(emptyList())
-            _tracks.value = audio
+            _allTracks.value = audio
+            _tracks.value = audio.filterNot { store.hiddenTracks().contains(it.id) }
             _videos.value = video
             _loading.value = false
             _loaded.value = true
@@ -173,9 +179,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (path != null) {
                 store.setCustomArtworkPath(trackId, path)
-                _tracks.value = _tracks.value.map {
-                    if (it.id == trackId) it.copy(customArtwork = path) else it
-                }
+                updateTrack(trackId) { it.copy(customArtwork = path) }
             }
         }
     }
@@ -185,9 +189,45 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { File(old).delete() }
         }
         store.setCustomArtworkPath(trackId, null)
-        _tracks.value = _tracks.value.map {
-            if (it.id == trackId) it.copy(customArtwork = null) else it
+        updateTrack(trackId) { it.copy(customArtwork = null) }
+    }
+
+    private fun updateTrack(trackId: Long, transform: (AudioTrack) -> AudioTrack) {
+        _allTracks.value = _allTracks.value.map {
+            if (it.id == trackId) transform(it) else it
         }
+        _tracks.value = _allTracks.value.filterNot { store.hiddenTracks().contains(it.id) }
+    }
+
+    // ---------- lyrics ----------
+
+    /** Custom lyrics win over the text embedded in the file. */
+    fun lyricsFor(track: AudioTrack): String? = store.customLyrics(track.id)
+
+    fun saveLyrics(trackId: Long, text: String?) {
+        store.setCustomLyrics(trackId, text)
+    }
+
+    // ---------- hidden tracks ----------
+
+    fun hiddenTracks(): List<AudioTrack> {
+        val hidden = store.hiddenTracks()
+        return _allTracks.value.filter { hidden.contains(it.id) }
+    }
+
+    fun hideTrack(trackId: Long) {
+        store.hideTrack(trackId)
+        _tracks.value = _allTracks.value.filterNot { store.hiddenTracks().contains(it.id) }
+    }
+
+    fun unhideTrack(trackId: Long) {
+        store.unhideTrack(trackId)
+        _tracks.value = _allTracks.value.filterNot { store.hiddenTracks().contains(it.id) }
+    }
+
+    fun clearHiddenTracks() {
+        store.clearHiddenTracks()
+        _tracks.value = _allTracks.value
     }
 
     private fun scaleDown(bitmap: Bitmap, maxSide: Int): Bitmap {

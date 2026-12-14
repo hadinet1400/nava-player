@@ -112,6 +112,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val metadata = c.currentMediaItem?.mediaMetadata
+        val title = metadata?.title?.toString().orEmpty()
+        val artist = metadata?.artist?.toString().orEmpty()
+        if (title.isNotBlank() && title != store.lastTitle) {
+            store.lastTitle = title
+            store.lastArtist = artist
+            ir.nava.player.widget.NavaWidgetProvider.update(context)
+        }
         _state.value = PlayerUiState(
             connected = true,
             isPlaying = c.isPlaying,
@@ -210,17 +217,46 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- transport ----------
 
+    private var fadeJob: Job? = null
+
+    /** Ramps the volume so play/pause does not click or cut abruptly. */
+    private fun fadeTo(target: Float, then: () -> Unit) {
+        val c = controller ?: return
+        fadeJob?.cancel()
+        fadeJob = viewModelScope.launch {
+            val start = c.volume
+            val steps = 8
+            for (i in 1..steps) {
+                c.volume = start + (target - start) * (i.toFloat() / steps)
+                delay(22)
+            }
+            c.volume = target
+            then()
+        }
+    }
+
     fun togglePlayPause() {
         val c = controller ?: return
-        if (c.isPlaying) c.pause() else {
+        if (c.isPlaying) {
+            fadeTo(0f) {
+                c.pause()
+                c.volume = 1f
+            }
+        } else {
             if (c.playbackState == Player.STATE_IDLE) c.prepare()
+            c.volume = 0f
             c.play()
+            fadeTo(1f) { }
         }
     }
 
     /** Pauses without forgetting the queue, used before a video starts. */
     fun pause() {
-        controller?.pause()
+        val c = controller ?: return
+        fadeTo(0f) {
+            c.pause()
+            c.volume = 1f
+        }
     }
 
     fun next() = controller?.seekToNextMediaItem()

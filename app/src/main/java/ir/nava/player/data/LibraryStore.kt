@@ -13,6 +13,8 @@ class LibraryStore(context: Context) {
     private val prefs =
         context.applicationContext.getSharedPreferences("nava_library", Context.MODE_PRIVATE)
 
+    private val prefsDir = context.applicationContext.filesDir
+
     // ---------- favourites ----------
 
     fun favorites(): Set<Long> =
@@ -204,6 +206,53 @@ class LibraryStore(context: Context) {
         }
     }
 
+    // ---------- custom lyrics ----------
+
+    /** Lyrics the user typed or imported for a track, if any. */
+    fun customLyrics(trackId: Long): String? {
+        val file = java.io.File(lyricsDir(), "lyric_$trackId.txt")
+        if (!file.exists()) return null
+        return runCatching { file.readText(Charsets.UTF_8) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    fun setCustomLyrics(trackId: Long, text: String?) {
+        val file = java.io.File(lyricsDir(), "lyric_$trackId.txt")
+        if (text.isNullOrBlank()) {
+            runCatching { file.delete() }
+        } else {
+            runCatching { file.writeText(text.trim(), Charsets.UTF_8) }
+        }
+    }
+
+    private fun lyricsDir(): java.io.File =
+        java.io.File(prefsDir, "lyrics").apply { mkdirs() }
+
+    // ---------- hidden tracks ----------
+
+    /** Tracks the user hid from the library; they still exist on the phone. */
+    fun hiddenTracks(): Set<Long> =
+        prefs.getString(KEY_HIDDEN, "")
+            .orEmpty()
+            .split(',')
+            .mapNotNull { it.toLongOrNull() }
+            .toSet()
+
+    fun hideTrack(id: Long) {
+        val next = hiddenTracks().toMutableSet().apply { add(id) }
+        prefs.edit().putString(KEY_HIDDEN, next.joinToString(",")).apply()
+    }
+
+    fun unhideTrack(id: Long) {
+        val next = hiddenTracks().toMutableSet().apply { remove(id) }
+        prefs.edit().putString(KEY_HIDDEN, next.joinToString(",")).apply()
+    }
+
+    fun clearHiddenTracks() {
+        prefs.edit().putString(KEY_HIDDEN, "").apply()
+    }
+
     // ---------- preferences ----------
 
     var themeMode: Int
@@ -289,6 +338,15 @@ class LibraryStore(context: Context) {
         prefs.edit().putString("subcs_$videoId", charset).apply()
     }
 
+    /** Last track shown, used by the home-screen widget. */
+    var lastTitle: String
+        get() = prefs.getString(KEY_LAST_TITLE, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_LAST_TITLE, value).apply()
+
+    var lastArtist: String
+        get() = prefs.getString(KEY_LAST_ARTIST, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_LAST_ARTIST, value).apply()
+
     var lastVideoId: Long
         get() = prefs.getLong(KEY_LAST_VIDEO, -1L)
         set(value) = prefs.edit().putLong(KEY_LAST_VIDEO, value).apply()
@@ -315,6 +373,9 @@ class LibraryStore(context: Context) {
         private const val KEY_LAST_VIDEO = "last_video"
         private const val KEY_LAST_VIDEO_POS = "last_video_pos"
         private const val KEY_LINKS = "recent_links"
+        private const val KEY_HIDDEN = "hidden_tracks"
+        private const val KEY_LAST_TITLE = "last_title"
+        private const val KEY_LAST_ARTIST = "last_artist"
         private const val KEY_BG_PLAY = "video_bg_play"
         private const val KEY_NIGHT_MODE = "video_night_mode"
         private const val KEY_VIDEO_BOOST = "video_boost_db"
