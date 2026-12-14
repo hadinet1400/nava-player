@@ -372,6 +372,59 @@ class LibraryStore(context: Context) {
         prefs.edit().putString("marks_$trackId", array.toString()).apply()
     }
 
+    // ---------- AI + online subtitles ----------
+
+    /** Gemini (or any OpenAI-compatible) key the user pasted in settings. */
+    var aiApiKey: String
+        get() = prefs.getString(KEY_AI_KEY, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_AI_KEY, value).apply()
+
+    /** "gemini" or "openai"; both use the same key field. */
+    var aiProvider: String
+        get() = prefs.getString(KEY_AI_PROVIDER, AI_GEMINI).orEmpty().ifBlank { AI_GEMINI }
+        set(value) = prefs.edit().putString(KEY_AI_PROVIDER, value).apply()
+
+    /** Base URL for OpenAI-compatible endpoints, empty means the default. */
+    var aiBaseUrl: String
+        get() = prefs.getString(KEY_AI_BASE, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_AI_BASE, value).apply()
+
+    var aiModel: String
+        get() = prefs.getString(KEY_AI_MODEL, "").orEmpty()
+        .ifBlank { if (aiProvider == AI_OPENAI) "gpt-4o-mini" else "gemini-2.0-flash" }
+        set(value) = prefs.edit().putString(KEY_AI_MODEL, value).apply()
+
+    /** Language name used for translating subtitles and dubbing lyrics. */
+    var aiTargetLanguage: String
+        get() = prefs.getString(KEY_AI_LANG, "فارسی").orEmpty().ifBlank { "فارسی" }
+        set(value) = prefs.edit().putString(KEY_AI_LANG, value).apply()
+
+    /** Turn the spoken text of a subtitle/lyrics into speech after translating. */
+    var aiDubEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AI_DUB, false)
+        set(value) = prefs.edit().putBoolean(KEY_AI_DUB, value).apply()
+
+    var subsourceKey: String
+        get() = prefs.getString(KEY_SUBSOURCE, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_SUBSOURCE, value).apply()
+
+    var subsourceEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SUBSOURCE_ON, true)
+        set(value) = prefs.edit().putBoolean(KEY_SUBSOURCE_ON, value).apply()
+
+    var subdlKey: String
+        get() = prefs.getString(KEY_SUBDL, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_SUBDL, value).apply()
+
+    var subdlEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SUBDL_ON, true)
+        set(value) = prefs.edit().putBoolean(KEY_SUBDL_ON, value).apply()
+
+    /** Language code used when searching online subtitles, e.g. "fa" or "en". */
+    var onlineSubLanguage: String
+        get() = prefs.getString(KEY_SUB_LANG, "fa").orEmpty().ifBlank { "fa" }
+        set(value) = prefs.edit().putString(KEY_SUB_LANG, value).apply()
+
     // ---------- video player preferences ----------
 
     /** Keep the video's audio running when the app goes to the background. */
@@ -428,6 +481,9 @@ class LibraryStore(context: Context) {
         const val THEME_DARK = 1
         const val THEME_LIGHT = 2
 
+        const val AI_GEMINI = "gemini"
+        const val AI_OPENAI = "openai"
+
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_PLAYLISTS = "playlists"
         private const val KEY_HISTORY = "history"
@@ -452,6 +508,17 @@ class LibraryStore(context: Context) {
         private const val KEY_BG_PLAY = "video_bg_play"
         private const val KEY_NIGHT_MODE = "video_night_mode"
         private const val KEY_VIDEO_BOOST = "video_boost_db"
+        private const val KEY_AI_KEY = "ai_api_key"
+        private const val KEY_AI_PROVIDER = "ai_provider"
+        private const val KEY_AI_BASE = "ai_base_url"
+        private const val KEY_AI_MODEL = "ai_model"
+        private const val KEY_AI_LANG = "ai_target_language"
+        private const val KEY_AI_DUB = "ai_dub_enabled"
+        private const val KEY_SUBSOURCE = "subsource_key"
+        private const val KEY_SUBSOURCE_ON = "subsource_enabled"
+        private const val KEY_SUBDL = "subdl_key"
+        private const val KEY_SUBDL_ON = "subdl_enabled"
+        private const val KEY_SUB_LANG = "online_sub_language"
         private const val KEY_ACCENT = "accent_theme"
         private const val KEY_PLAYER_STYLE = "player_style"
         private const val KEY_EXPORT_FORMAT = "export_format"

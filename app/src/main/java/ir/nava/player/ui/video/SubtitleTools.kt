@@ -31,6 +31,16 @@ object SubtitleTools {
      * shifting every cue by [shiftMs]. Returns null when the file cannot be
      * read or contains no subtitle text at all.
      */
+    /** Reads [uri] as text with [charsetName], used before AI translation. */
+    fun readText(context: Context, uri: Uri, charsetName: String): String? {
+        val raw = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        }.getOrNull() ?: return null
+        return runCatching { String(raw, charsetOf(charsetName)).removePrefix("\uFEFF") }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+    }
+
     fun prepare(
         context: Context,
         uri: Uri,

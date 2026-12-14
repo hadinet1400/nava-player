@@ -1,5 +1,11 @@
 package ir.nava.player.ui.components
 
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Translate
+import kotlinx.coroutines.launch
+import ir.nava.player.data.LibraryStore
+import ir.nava.player.ai.AiTranslator
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -82,6 +88,23 @@ fun LyricsHost(
     var draft by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val store = remember { LibraryStore(context) }
+    var tts by remember { mutableStateOf<android.speech.tts.TextToSpeech?>(null) }
+    var ttsReady by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val engine = android.speech.tts.TextToSpeech(context) { status ->
+            ttsReady = status == android.speech.tts.TextToSpeech.SUCCESS
+        }
+        tts = engine
+        onDispose {
+            runCatching { engine.stop(); engine.shutdown() }
+            tts = null
+            ttsReady = false
+        }
+    }
 
     val shown = custom ?: embedded
     val lines = remember(shown) { shown?.let { parseLyrics(it) }.orEmpty() }
@@ -204,6 +227,68 @@ fun LyricsHost(
                     onClick = {
                         clipboard.setText(AnnotatedString(shown.orEmpty()))
                         message = "متن کپی شد"
+                    }
+                )
+                LyricAction(
+                    icon = Icons.Filled.Translate,
+                    label = "ترجمه",
+                    enabled = !shown.isNullOrBlank() && !busy,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        if (!AiTranslator.isConfigured(context)) {
+                            message = "کلید هوش مصنوعی را در تنظیمات بگذار"
+                            return@LyricAction
+                        }
+                        busy = true
+                        message = "در حال ترجمه…"
+                        scope.launch {
+                            val result = runCatching {
+                                AiTranslator.translateText(context, shown.orEmpty(), store.aiTargetLanguage)
+                            }
+                            busy = false
+                            result.onSuccess { translated ->
+                                library.saveLyrics(track.id, translated)
+                                custom = library.lyricsFor(track)
+                                message = "ترجمه ذخیره شد"
+                            }.onFailure { message = it.message ?: "ترجمه ناموفق بود" }
+                        }
+                    }
+                )
+                LyricAction(
+                    icon = Icons.Filled.VolumeUp,
+                    label = "دوبله",
+                    enabled = !shown.isNullOrBlank() && !busy,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        if (!AiTranslator.isConfigured(context)) {
+                            message = "کلید هوش مصنوعی را در تنظیمات بگذار"
+                            return@LyricAction
+                        }
+                        busy = true
+                        message = "در حال آماده‌سازی دوبله…"
+                        scope.launch {
+                            val result = runCatching {
+                                AiTranslator.translateText(context, shown.orEmpty(), store.aiTargetLanguage)
+                            }
+                            busy = false
+                            result.onSuccess { translated ->
+                                val engine = tts
+                                if (engine == null || !ttsReady) {
+                                    message = "موتور خواندن متن روی این گوشی نیست"
+                                } else {
+                                    runCatching {
+                                        engine.language = java.util.Locale.forLanguageTag("fa-IR")
+                                        engine.speak(
+                                            translated.take(3000),
+                                            android.speech.tts.TextToSpeech.QUEUE_FLUSH,
+                                            null,
+                                            "nava_dub"
+                                        )
+                                    }
+                                    message = "دوبله پخش می‌شود"
+                                }
+                            }.onFailure { message = it.message ?: "دوبله ناموفق بود" }
+                        }
                     }
                 )
                 LyricAction(

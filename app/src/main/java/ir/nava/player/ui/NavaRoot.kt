@@ -74,6 +74,7 @@ import ir.nava.player.ui.screens.PlayerStylesScreen
 import ir.nava.player.ui.screens.PrivacyPolicyScreen
 import ir.nava.player.ui.screens.SettingsScreen
 import ir.nava.player.ui.screens.settings.AboutSettingsScreen
+import ir.nava.player.ui.screens.settings.AiSettingsScreen
 import ir.nava.player.ui.screens.settings.AppearanceSettingsScreen
 import ir.nava.player.ui.screens.settings.AudioSettingsScreen
 import ir.nava.player.ui.screens.settings.LibrarySettingsScreen
@@ -301,7 +302,8 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
                     onOpenLibrary = { navController.navigate("settings/library") },
                     onOpenSecurity = { navController.navigate("settings/security") },
                     onOpenPrivacy = { navController.navigate("settings/privacy") },
-                    onOpenAbout = { navController.navigate("settings/about") }
+                    onOpenAbout = { navController.navigate("settings/about") },
+                    onOpenAi = { navController.navigate("settings/ai") }
                 )
             }
 
@@ -333,6 +335,10 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
                     onBack = { navController.popBackStack() },
                     onOpenPolicy = { navController.navigate("privacy") }
                 )
+            }
+
+            composable("settings/ai") {
+                AiSettingsScreen(onBack = { navController.popBackStack() })
             }
 
             composable("settings/about") {

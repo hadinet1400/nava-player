@@ -1,5 +1,12 @@
 package ir.nava.player.ui.video
 
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import ir.nava.player.data.OnlineSubtitles
+import ir.nava.player.ai.AiTranslator
 import android.app.PictureInPictureParams
 import android.content.ContentValues
 import android.content.Context
@@ -137,6 +144,7 @@ import ir.nava.player.ui.theme.NavaTheme
 import ir.nava.player.util.formatDuration
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.abs
@@ -166,6 +174,10 @@ class VideoPlayerActivity : ComponentActivity() {
     internal val backgroundPlay = mutableStateOf(true)
 
     private var enhancer: LoudnessEnhancer? = null
+    private val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    /** Progress text shown next to the AI / online subtitle buttons. */
+    internal val subtitleBusy = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -329,6 +341,93 @@ class VideoPlayerActivity : ComponentActivity() {
         subtitleShift.value = 0L
         if (videoId > 0) store.setSubtitleFor(videoId, null)
         applySubtitle()
+    }
+
+    /** Translates the loaded subtitle with the user's AI key and reloads it. */
+    fun translateSubtitleWithAi() {
+        val source = subtitleUri.value ?: run {
+            Toast.makeText(this, "اول یک فایل زیرنویس اضافه کن", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!AiTranslator.isConfigured(this)) {
+            Toast.makeText(
+                this,
+                "کلید هوش مصنوعی را در تنظیمات ← هوش مصنوعی بگذار",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        if (subtitleBusy.value != null) return
+        subtitleBusy.value = "در حال ترجمه…"
+        workScope.launch {
+            val target = store.aiTargetLanguage
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val text = SubtitleTools.readText(this@VideoPlayerActivity, source, subtitleCharset.value)
+                        ?: error("فایل زیرنویس خوانده نشد")
+                    val translated = AiTranslator.translateSrt(this@VideoPlayerActivity, text, target)
+                    val dir = File(cacheDir, "subtitles").apply { mkdirs() }
+                    val file = File(dir, "ai_${System.currentTimeMillis()}.srt")
+                    file.writeText(translated, Charsets.UTF_8)
+                    file
+                }
+            }
+            subtitleBusy.value = null
+            result.onSuccess { file ->
+                subtitleShift.value = 0L
+                subtitleUri.value = Uri.fromFile(file)
+                subtitleOn.value = true
+                if (videoId > 0) store.setSubtitleFor(videoId, subtitleUri.value.toString())
+                applySubtitle()
+                Toast.makeText(this@VideoPlayerActivity, "زیرنویس ترجمه شد", Toast.LENGTH_SHORT).show()
+            }.onFailure { error ->
+                Toast.makeText(
+                    this@VideoPlayerActivity,
+                    error.message ?: "ترجمه ناموفق بود",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    /** Searches SubSource/SubDL for this video and loads the chosen file. */
+    fun searchOnlineSubtitles(
+        query: String,
+        onResults: (List<OnlineSubtitles.Result>) -> Unit
+    ) {
+        if (subtitleBusy.value != null) return
+        subtitleBusy.value = "در حال جست‌وجو…"
+        workScope.launch {
+            val results = runCatching {
+                OnlineSubtitles.search(this@VideoPlayerActivity, query, store.onlineSubLanguage)
+            }.getOrDefault(emptyList())
+            subtitleBusy.value = null
+            if (results.isEmpty()) {
+                Toast.makeText(
+                    this@VideoPlayerActivity,
+                    "زیرنویسی پیدا نشد یا کلید سرویس تنظیم نشده",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                onResults(results)
+            }
+        }
+    }
+
+    fun loadOnlineSubtitle(result: OnlineSubtitles.Result) {
+        if (subtitleBusy.value != null) return
+        subtitleBusy.value = "در حال دانلود…"
+        workScope.launch {
+            val file = runCatching {
+                OnlineSubtitles.download(this@VideoPlayerActivity, result)
+            }.getOrNull()
+            subtitleBusy.value = null
+            if (file == null) {
+                Toast.makeText(this@VideoPlayerActivity, "دانلود زیرنویس ناموفق بود", Toast.LENGTH_SHORT).show()
+            } else {
+                setSubtitle(Uri.fromFile(file))
+            }
+        }
     }
 
     fun setSubtitleCharset(name: String) {
@@ -507,6 +606,7 @@ class VideoPlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        workScope.coroutineContext.cancelChildren()
         enhancer?.release()
         enhancer = null
         playerView.player = null
@@ -582,6 +682,8 @@ private fun VideoPlayerScreen(
     var showTracks by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
     var showUnlock by remember { mutableStateOf(false) }
+    var onlineResults by remember { mutableStateOf<List<OnlineSubtitles.Result>>(emptyList()) }
+    var showOnline by remember { mutableStateOf(false) }
     var unlockPin by remember { mutableStateOf("") }
     var unlockError by remember { mutableStateOf<String?>(null) }
 
@@ -1294,6 +1396,35 @@ private fun VideoPlayerScreen(
                         )
                     }
                 }
+
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            activity.searchOnlineSubtitles(title) {
+                                onlineResults = it
+                                showOnline = true
+                            }
+                        },
+                        label = { Text("زیرنویس آنلاین") }
+                    )
+                    if (activity.subtitleUri.value != null) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { activity.translateSubtitleWithAi() },
+                            label = { Text("ترجمه با هوش مصنوعی") }
+                        )
+                    }
+                }
+                activity.subtitleBusy.value?.let { busy ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = busy,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFA78BFA)
+                    )
+                }
                 if (activity.subtitleUri.value != null) {
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -1584,6 +1715,63 @@ private fun VideoPlayerScreen(
                 }
             }
         }
+    }
+
+    if (showOnline) {
+        AlertDialog(
+            onDismissRequest = { showOnline = false },
+            title = { Text("زیرنویس‌های آنلاین") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    if (onlineResults.isEmpty()) {
+                        Text(
+                            text = "نتیجه‌ای نیست.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    onlineResults.forEach { item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    showOnline = false
+                                    activity.loadOnlineSubtitle(item)
+                                }
+                                .padding(vertical = 10.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${item.provider} · ${item.language}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = "دانلود",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showOnline = false }) { Text("بستن") }
+            }
+        )
     }
 
     if (showInfo) {

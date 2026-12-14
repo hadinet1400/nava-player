@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -58,7 +59,8 @@ fun SettingsScreen(
     onOpenLibrary: () -> Unit = {},
     onOpenSecurity: () -> Unit = {},
     onOpenPrivacy: () -> Unit = {},
-    onOpenAbout: () -> Unit = {}
+    onOpenAbout: () -> Unit = {},
+    onOpenAi: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val themeMode by library.themeMode.collectAsState()
@@ -168,6 +170,12 @@ fun SettingsScreen(
                 title = "کتابخانه",
                 subtitle = "اسکن دوباره، تاریخچه و لینک‌ها",
                 onClick = onOpenLibrary
+            )
+            SettingsNavRow(
+                icon = Icons.Filled.AutoAwesome,
+                title = "هوش مصنوعی و زیرنویس",
+                subtitle = "ترجمه، دوبله و زیرنویس آنلاین با کلید خودت",
+                onClick = onOpenAi
             )
         }
 

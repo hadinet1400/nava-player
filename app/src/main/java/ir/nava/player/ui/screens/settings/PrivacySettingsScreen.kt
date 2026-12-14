@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.Lyrics
@@ -79,6 +80,11 @@ fun PrivacySettingsScreen(
                 icon = Icons.Filled.Tag,
                 title = "تغییر تگ‌ها",
                 body = "تغییر عنوان، خواننده یا شمارهٔ ترک فقط با اجازهٔ خودت و توسط سیستم اندروید روی همان فایل انجام می‌شود؛ فایل جابه‌جا یا کپی نمی‌شود."
+            )
+            PrivacyPoint(
+                icon = Icons.Filled.AutoAwesome,
+                title = "هوش مصنوعی اختیاری",
+                body = "ترجمه، دوبله و زیرنویس آنلاین فقط با کلید خودت کار می‌کند؛ بدون کلید هیچ‌چیز به بیرون فرستاده نمی‌شود."
             )
             PrivacyPoint(
                 icon = Icons.Filled.Widgets,
