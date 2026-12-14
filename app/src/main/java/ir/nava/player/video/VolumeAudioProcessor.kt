@@ -14,7 +14,7 @@ class VolumeAudioProcessor(private val gain: Float) : BaseAudioProcessor() {
 
     private val safeGain: Float = gain.coerceIn(0f, 4f)
 
-    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat =
+    protected override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat =
         inputAudioFormat
 
     override fun queueInput(inputBuffer: ByteBuffer) {

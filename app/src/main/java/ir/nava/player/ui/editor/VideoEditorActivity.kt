@@ -555,7 +555,6 @@ private fun VideoEditorScreen(
                     factory = { ctx ->
                         PlayerView(ctx).apply {
                             useController = false
-                            surfaceType = PlayerView.SURFACE_TYPE_TEXTURE_VIEW
                             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                             setShutterBackgroundColor(AndroidColor.BLACK)
                             this.player = player
@@ -808,7 +807,7 @@ private fun VideoEditorScreen(
                                             modifier = Modifier
                                                 .size(30.dp)
                                                 .clip(CircleShape)
-                                                .background(color)
+                                                .background(Color(color))
                                                 .border(
                                                     width = if (captionColor == color) 3.dp else 1.dp,
                                                     color = if (captionColor == color) {

@@ -71,7 +71,7 @@ object VideoEditor {
             var progressJob: Job? = null
             try {
                 suspendCancellableCoroutine { continuation ->
-                    val transformer = Transformer.Builder(context)
+                    val transformer = Transformer.Builder(context.applicationContext)
                         .setVideoMimeType(MimeTypes.VIDEO_H264)
                         .setAudioMimeType(MimeTypes.AUDIO_AAC)
                         .setListener(object : Transformer.Listener {
