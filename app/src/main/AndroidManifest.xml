@@ -66,6 +66,13 @@
             android:theme="@style/Theme.Nava"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" />
 
+        <activity
+            android:name=".ui.editor.VideoEditorActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Nava"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" />
+
         <receiver
             android:name=".widget.NavaWidgetProvider"
             android:exported="false"

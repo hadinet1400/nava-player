@@ -309,6 +309,24 @@ class VideoPlayerActivity : ComponentActivity() {
         return SubtitleTools.prepare(this, uri, subtitleCharset.value, subtitleShift.value)
     }
 
+    /** Opens the video editor on the file being played. */
+    internal fun openEditor() {
+        val position = runCatching { player.currentPosition }.getOrDefault(0L)
+        if (position > 0) {
+            if (videoId > 0) store.savePosition(videoId, position)
+        }
+        runCatching {
+            startActivity(
+                ir.nava.player.ui.editor.VideoEditorActivity.intent(
+                    context = this,
+                    uri = mediaUri,
+                    title = mediaTitle,
+                    durationMs = runCatching { player.duration }.getOrDefault(0L)
+                )
+            )
+        }
+    }
+
     /** Turns a decoder error into one short sentence a person can act on. */
     internal fun friendlyPlaybackError(error: androidx.media3.common.PlaybackException): String {
         return when (error.errorCode) {
@@ -664,6 +682,14 @@ class VideoPlayerActivity : ComponentActivity() {
         fun intentForUrl(context: Context, url: String, title: String): Intent =
             Intent(context, VideoPlayerActivity::class.java).apply {
                 putExtra(EXTRA_URI, url)
+                putExtra(EXTRA_TITLE, title)
+                putExtra(EXTRA_ID, -1L)
+            }
+
+        /** Plays any video URI, used after the editor saves a new file. */
+        fun intentForUri(context: Context, uri: android.net.Uri, title: String): Intent =
+            Intent(context, VideoPlayerActivity::class.java).apply {
+                putExtra(EXTRA_URI, uri.toString())
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_ID, -1L)
             }
@@ -1622,6 +1648,14 @@ private fun VideoPlayerScreen(
                         selected = false,
                         onClick = { showInfo = true },
                         label = { Text("اطلاعات ویدیو") }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            showSettings = false
+                            activity.openEditor()
+                        },
+                        label = { Text("ویرایش ویدیو") }
                     )
                 }
 

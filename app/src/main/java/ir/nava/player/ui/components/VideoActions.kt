@@ -73,6 +73,23 @@ fun VideoActionsHost(
                 }
             )
             SheetOptionRow(
+                label = "ویرایش ویدیو",
+                selected = false,
+                onClick = {
+                    onDismiss()
+                    runCatching {
+                        context.startActivity(
+                            ir.nava.player.ui.editor.VideoEditorActivity.intent(
+                                context = context,
+                                uri = video.uri,
+                                title = video.title,
+                                durationMs = video.durationMs
+                            )
+                        )
+                    }
+                }
+            )
+            SheetOptionRow(
                 label = "هم‌رسانی",
                 selected = false,
                 onClick = {
