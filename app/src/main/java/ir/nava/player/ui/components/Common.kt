@@ -1,5 +1,14 @@
 package ir.nava.player.ui.components
 
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.offset
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -371,6 +380,7 @@ fun MiniPlayer(
     onExpand: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
+    onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (!state.hasMedia) return
@@ -378,10 +388,29 @@ fun MiniPlayer(
         (positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
+    // Swipe the bar down to dismiss it, like a notification.
+    var dragY by remember { mutableFloatStateOf(0f) }
+    val settled by animateFloatAsState(dragY, label = "miniDrag")
+    val dismissThreshold = with(LocalDensity.current) { 56.dp.toPx() }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
+            .offset { IntOffset(0, settled.roundToInt()) }
+            .graphicsLayer { alpha = 1f - (settled / (dismissThreshold * 3f)).coerceIn(0f, 0.5f) }
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onVerticalDrag = { change, amount ->
+                        change.consume()
+                        dragY = (dragY + amount).coerceAtLeast(0f)
+                    },
+                    onDragEnd = {
+                        if (dragY > dismissThreshold) onClose() else dragY = 0f
+                    },
+                    onDragCancel = { dragY = 0f }
+                )
+            }
             .clip(RoundedCornerShape(18.dp))
             .clickable { onExpand() },
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -436,6 +465,14 @@ fun MiniPlayer(
                         imageVector = Icons.Filled.SkipNext,
                         contentDescription = "بعدی",
                         tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                IconButton(onClick = onClose) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "بستن پلیر",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }

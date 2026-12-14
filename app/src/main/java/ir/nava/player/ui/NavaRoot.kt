@@ -1,5 +1,10 @@
 package ir.nava.player.ui
 
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedVisibility
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -173,15 +178,24 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
                     // Watching a video, opening a link or changing settings
                     // should not have music controls floating above them.
                     if (route != "videos" && route != "browser" && route != "settings") {
-                        MiniPlayer(
-                            state = state,
-                            positionMs = position,
-                            onExpand = {
-                                navController.navigate("player") { launchSingleTop = true }
-                            },
-                            onPlayPause = { player.togglePlayPause() },
-                            onNext = { player.next() }
-                        )
+                        // Closing the bar slides it away and stops playback,
+                        // so it stays gone until a new song is started.
+                        AnimatedVisibility(
+                            visible = state.hasMedia,
+                            enter = slideInVertically { it } + fadeIn(),
+                            exit = slideOutVertically { it } + fadeOut()
+                        ) {
+                            MiniPlayer(
+                                state = state,
+                                positionMs = position,
+                                onExpand = {
+                                    navController.navigate("player") { launchSingleTop = true }
+                                },
+                                onPlayPause = { player.togglePlayPause() },
+                                onNext = { player.next() },
+                                onClose = { player.stopAndClear() }
+                            )
+                        }
                     }
                     NavigationBar(
                         containerColor = MaterialTheme.colorScheme.surface,

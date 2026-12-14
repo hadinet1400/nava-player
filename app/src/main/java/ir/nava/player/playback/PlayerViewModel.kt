@@ -240,6 +240,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         controller?.pause()
     }
 
+    /**
+     * Stops playback and empties the queue, which also hides the mini player
+     * everywhere. Used by the close button on that bar.
+     */
+    fun stopAndClear() {
+        val c = controller ?: return
+        c.stop()
+        c.clearMediaItems()
+        refresh(c)
+    }
+
     fun next() = controller?.seekToNextMediaItem()
 
     fun previous() {
