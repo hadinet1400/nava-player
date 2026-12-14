@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.SupportAgent
@@ -55,7 +55,8 @@ import ir.nava.player.ui.components.SettingsPage
 import ir.nava.player.ui.theme.LocalNavaGradient
 import ir.nava.player.ui.theme.LocalOnNavaGradient
 
-private const val SUPPORT_URL = "https://ble.ir/majaziwc"
+private const val SUPPORT_BALE = "https://ble.ir/majaziwc"
+private const val SUPPORT_EMAIL = "mihanp20@gmail.com"
 
 /**
  * About and support page. Each block is a collapsible dropdown, so the page
@@ -187,72 +188,47 @@ fun AboutSettingsScreen(onBack: () -> Unit) {
             initiallyOpen = true
         ) {
             Text(
-                text = "سؤال، پیشنهاد یا مشکلی داری؟ در پیام‌رسان بله پیام بده؛ زودترین راه ارتباط است.",
+                text = "سؤال، پیشنهاد یا مشکلی داری؟ در پیام‌رسان بله یا با ایمیل پیام بده.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(10.dp))
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.primary)
-                    .clickable {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(SUPPORT_URL))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SupportButton(
+                    icon = Icons.Filled.SupportAgent,
+                    label = "پیام‌رسان بله",
+                    filled = true,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(SUPPORT_BALE))
                         runCatching { context.startActivity(intent) }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Filled.SupportAgent,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "گفتگو در بله",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .clickable {
-                        clipboard.setText(AnnotatedString(SUPPORT_URL))
-                        Toast.makeText(context, "نشانی پشتیبانی کپی شد", Toast.LENGTH_SHORT).show()
                     }
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.ContentCopy,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp)
                 )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "ble.ir/majaziwc",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "کپی",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
+                SupportButton(
+                    icon = Icons.Filled.Email,
+                    label = "ایمیل",
+                    filled = false,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        val intent = Intent(
+                            Intent.ACTION_SENDTO,
+                            Uri.parse("mailto:$SUPPORT_EMAIL")
+                        ).apply {
+                            putExtra(Intent.EXTRA_SUBJECT, "پشتیبانی نوا پلیر")
+                        }
+                        val opened = runCatching {
+                            context.startActivity(Intent.createChooser(intent, "ارسال ایمیل"))
+                        }.isSuccess
+                        if (!opened) {
+                            clipboard.setText(AnnotatedString(SUPPORT_EMAIL))
+                            Toast.makeText(
+                                context,
+                                "برنامهٔ ایمیل پیدا نشد؛ نشانی کپی شد",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
                 )
             }
         }
@@ -264,9 +240,7 @@ fun AboutSettingsScreen(onBack: () -> Unit) {
             title = "اطلاعات فنی"
         ) {
             InfoLine("نسخهٔ برنامه", BuildConfig.VERSION_NAME)
-            InfoLine("شناسهٔ بسته", BuildConfig.APPLICATION_ID)
             InfoLine("حداقل اندروید", "۸٫۰ (API 26)")
-            InfoLine("موتور پخش", "Media3 / ExoPlayer")
         }
 
         Spacer(Modifier.height(22.dp))
@@ -364,6 +338,44 @@ private fun InfoLine(label: String, value: String) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun SupportButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    filled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (filled) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.surfaceContainerHighest
+            )
+            .clickable { onClick() },
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (filled) MaterialTheme.colorScheme.onPrimary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (filled) MaterialTheme.colorScheme.onPrimary
+            else MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Bold
         )
     }
 }
