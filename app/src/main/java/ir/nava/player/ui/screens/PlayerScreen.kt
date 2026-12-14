@@ -263,6 +263,7 @@ fun PlayerScreen(
                     artworkUri = state.artworkUri,
                     accent = MaterialTheme.colorScheme.primary,
                     corner = layout.coverCorner,
+                    playing = state.isPlaying,
                     modifier = Modifier
                         .size(side)
                         .clickable(enabled = !state.artworkUri.isNullOrBlank()) {

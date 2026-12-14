@@ -19,7 +19,9 @@ enum class PlayerStyle(
     GLOW(0, "نورانی", "کاور گرد با هالهٔ نرم و پس‌زمینهٔ رنگارنگ"),
     VINYL(1, "وینیل", "کاور به شکل صفحهٔ گرام با پس‌زمینهٔ تیره"),
     CASSETTE(2, "نوار کاست", "قاب کاست با نوار رنگی وسط و کنترل‌های ساده"),
-    COMPACT(3, "CD", "کاور دایره‌ای براق با حلقهٔ نور و فضای تیره");
+    COMPACT(3, "CD", "کاور دایره‌ای براق با حلقهٔ نور و فضای تیره"),
+    MINIMAL(4, "مینیمال", "کاور بزرگ و تمیز با فضای خالی و کنترل‌های آرام"),
+    NEON(5, "نئون", "قاب تیره با نور نئونی متحرک دور کاور");
 
     companion object {
         fun fromId(id: Int): PlayerStyle =
@@ -75,6 +77,24 @@ fun layoutFor(style: PlayerStyle): PlayerLayout = when (style) {
         showVinylRings = false,
         showCassetteFrame = false
     )
+    PlayerStyle.MINIMAL -> PlayerLayout(
+        coverWidthFraction = 0.80f,
+        coverCorner = 18.dp,
+        circularCover = false,
+        blurBackground = false,
+        scrimAlpha = 0.5f,
+        showVinylRings = false,
+        showCassetteFrame = false
+    )
+    PlayerStyle.NEON -> PlayerLayout(
+        coverWidthFraction = 0.76f,
+        coverCorner = 28.dp,
+        circularCover = false,
+        blurBackground = true,
+        scrimAlpha = 0.82f,
+        showVinylRings = false,
+        showCassetteFrame = false
+    )
 }
 
 /**
@@ -109,6 +129,16 @@ fun glowBackdrop(accent: Color, background: Color): Brush = Brush.verticalGradie
     listOf(accent.copy(alpha = 0.30f), background, background)
 )
 
+/** Flat backdrop for the minimal skin: the app background, barely tinted. */
+fun minimalBackdrop(accent: Color, background: Color): Brush = Brush.verticalGradient(
+    listOf(accent.copy(alpha = 0.10f), background, background)
+)
+
+/** Dark backdrop for the neon skin, with the accent bleeding in at the top. */
+fun neonBackdrop(accent: Color): Brush = Brush.verticalGradient(
+    listOf(accent.copy(alpha = 0.22f), Color(0xFF0B0E14), Color(0xFF05070B))
+)
+
 fun backdropFor(
     style: PlayerStyle,
     accent: Color,
@@ -117,6 +147,8 @@ fun backdropFor(
     PlayerStyle.GLOW -> glowBackdrop(accent, background)
     PlayerStyle.VINYL, PlayerStyle.COMPACT -> darkBackdrop()
     PlayerStyle.CASSETTE -> cassetteBackdrop()
+    PlayerStyle.MINIMAL -> minimalBackdrop(accent, background)
+    PlayerStyle.NEON -> neonBackdrop(accent)
 }
 
 private val DarkOn = Color(0xFFF3F6FB)
@@ -181,6 +213,28 @@ fun skinFor(
         trackColor = DarkTrack,
         panelColor = DarkPanel,
         tileColor = DarkTile,
+        dark = true
+    )
+    PlayerStyle.MINIMAL -> PlayerSkin(
+        backdrop = minimalBackdrop(accent, background),
+        scrim = background,
+        onColor = onBackground,
+        mutedColor = mutedColor,
+        chipColor = chipColor,
+        trackColor = mutedColor.copy(alpha = 0.24f),
+        panelColor = chipColor,
+        tileColor = background,
+        dark = background.luminance() < 0.4f
+    )
+    PlayerStyle.NEON -> PlayerSkin(
+        backdrop = neonBackdrop(accent),
+        scrim = Color(0xFF05070B),
+        onColor = DarkOn,
+        mutedColor = DarkMuted,
+        chipColor = Color(0xFF161B26),
+        trackColor = Color(0xFF2A3342),
+        panelColor = Color(0xFF0F131B),
+        tileColor = Color(0xFF1A2331),
         dark = true
     )
 }

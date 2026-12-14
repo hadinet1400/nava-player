@@ -221,12 +221,15 @@ private fun StylePage(style: PlayerStyle, accent: Color, active: Boolean) {
                     .aspectRatio(1f),
                 contentAlignment = Alignment.Center
             ) {
+                // The gallery keeps the previews spinning so the motion is
+                // visible before a style is applied.
                 PlayerCoverArt(
                     style = style,
                     artworkUri = null,
                     accent = accent,
                     modifier = Modifier.fillMaxSize(0.96f),
-                    corner = 24.dp
+                    corner = 24.dp,
+                    playing = true
                 )
             }
 

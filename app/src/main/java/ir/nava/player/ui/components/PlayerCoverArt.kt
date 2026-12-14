@@ -1,5 +1,8 @@
 package ir.nava.player.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -12,17 +15,26 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
@@ -30,12 +42,15 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import ir.nava.player.ui.theme.PlayerStyle
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
- * Draws the album art the way each player skin presents it:
- * a glowing card, a vinyl record with a tonearm, a cassette shell or a
- * compact-disc unit. The same composable is used in the player and in the
- * style gallery so the preview always matches the real thing.
+ * Draws the album art the way each player skin presents it: a glowing card,
+ * a spinning vinyl record with a tonearm, a cassette whose reels turn, or a
+ * compact disc that rotates. Motion only runs while [playing] is true, so a
+ * paused player looks still. The same composable is used in the player and
+ * in the style gallery, so the preview always matches the real thing.
  */
 @Composable
 fun PlayerCoverArt(
@@ -43,14 +58,39 @@ fun PlayerCoverArt(
     artworkUri: String?,
     accent: Color,
     modifier: Modifier = Modifier,
-    corner: Dp = 24.dp
+    corner: Dp = 24.dp,
+    playing: Boolean = true
 ) {
     when (style) {
-        PlayerStyle.GLOW -> GlowArt(artworkUri, accent, modifier, corner)
-        PlayerStyle.VINYL -> VinylArt(artworkUri, accent, modifier)
-        PlayerStyle.CASSETTE -> CassetteArt(artworkUri, accent, modifier)
-        PlayerStyle.COMPACT -> CompactArt(artworkUri, accent, modifier)
+        PlayerStyle.GLOW -> GlowArt(artworkUri, accent, modifier, corner, playing)
+        PlayerStyle.VINYL -> VinylArt(artworkUri, accent, modifier, playing)
+        PlayerStyle.CASSETTE -> CassetteArt(artworkUri, accent, modifier, playing)
+        PlayerStyle.COMPACT -> CompactArt(artworkUri, accent, modifier, playing)
+        PlayerStyle.MINIMAL -> MinimalArt(artworkUri, accent, modifier, corner, playing)
+        PlayerStyle.NEON -> NeonArt(artworkUri, accent, modifier, corner, playing)
     }
+}
+
+/**
+ * Accumulates an angle while [active]. The state is read inside draw and
+ * graphics layers only, so a spinning cover never triggers recomposition.
+ */
+@Composable
+private fun rememberSpin(active: Boolean, degreesPerSecond: Float): MutableFloatState {
+    val angle = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(active, degreesPerSecond) {
+        if (!active) return@LaunchedEffect
+        var last = withFrameMillis { it }
+        while (true) {
+            withFrameMillis { now ->
+                // Clamp the delta so a dropped frame cannot make the record jump.
+                val dt = (now - last).coerceIn(0L, 64L) / 1000f
+                last = now
+                angle.floatValue = (angle.floatValue + degreesPerSecond * dt) % 360f
+            }
+        }
+    }
+    return angle
 }
 
 @Composable
@@ -71,7 +111,7 @@ private fun ArtImage(
             imageVector = Icons.Filled.MusicNote,
             contentDescription = null,
             tint = placeholderTint,
-            modifier = Modifier.fillMaxSize(0.32f)
+            modifier = Modifier.fillMaxSize(0.30f)
         )
         if (!artworkUri.isNullOrBlank()) {
             AsyncImage(
@@ -87,26 +127,162 @@ private fun ArtImage(
     }
 }
 
+
+/* ---------------- minimal ---------------- */
+
+@Composable
+private fun MinimalArt(
+    artworkUri: String?,
+    accent: Color,
+    modifier: Modifier,
+    corner: Dp,
+    playing: Boolean
+) {
+    // A barely-there float keeps the flat cover from feeling frozen.
+    val drift = rememberSpin(playing, 34f)
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize(0.96f)
+                .graphicsLayer {
+                    translationY = sin(Math.toRadians(drift.floatValue.toDouble()))
+                        .toFloat() * size.height * 0.010f
+                }
+                .shadow(18.dp, RoundedCornerShape(corner), clip = false)
+                .clip(RoundedCornerShape(corner))
+        ) {
+            ArtImage(
+                artworkUri = artworkUri,
+                modifier = Modifier.fillMaxSize(),
+                placeholder = Brush.linearGradient(
+                    listOf(accent.copy(alpha = 0.45f), Color(0xFF1C2028))
+                )
+            )
+            // Hairline edge instead of a heavy frame.
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.14f),
+                    cornerRadius = CornerRadius(corner.toPx()),
+                    style = Stroke(width = 1.dp.toPx())
+                )
+            }
+        }
+    }
+}
+
+/* ---------------- neon ---------------- */
+
+@Composable
+private fun NeonArt(
+    artworkUri: String?,
+    accent: Color,
+    modifier: Modifier,
+    corner: Dp,
+    playing: Boolean
+) {
+    // The frame light travels around the cover while music plays.
+    val spin = rememberSpin(playing, 70f)
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize(0.90f)
+                .clip(RoundedCornerShape(corner))
+                .background(Color(0xFF0B0E14))
+        ) {
+            ArtImage(
+                artworkUri = artworkUri,
+                modifier = Modifier.fillMaxSize(),
+                placeholder = Brush.linearGradient(
+                    listOf(accent.copy(alpha = 0.45f), Color(0xFF0B0E14))
+                )
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.38f))
+                        )
+                    )
+            )
+        }
+
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val inset = size.minDimension * 0.05f
+            val frameSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+            val topLeft = Offset(inset, inset)
+            val radius = CornerRadius(corner.toPx() + 2.dp.toPx())
+            val neon = Brush.sweepGradient(
+                listOf(
+                    accent,
+                    accent.copy(alpha = 0.10f),
+                    Color.White.copy(alpha = 0.85f),
+                    accent.copy(alpha = 0.10f),
+                    accent
+                ),
+                center = center
+            )
+
+            // Wide, faint strokes first: they read as the glow around the tube.
+            listOf(9f to 0.10f, 5f to 0.22f, 2.2f to 0.95f).forEach { (widthDp, alpha) ->
+                rotate(spin.floatValue, center) {
+                    drawRoundRect(
+                        brush = neon,
+                        topLeft = topLeft,
+                        size = frameSize,
+                        cornerRadius = radius,
+                        alpha = alpha,
+                        style = Stroke(width = widthDp.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+            }
+        }
+    }
+}
+
 /* ---------------- glow ---------------- */
 
 @Composable
-private fun GlowArt(artworkUri: String?, accent: Color, modifier: Modifier, corner: Dp) {
+private fun GlowArt(
+    artworkUri: String?,
+    accent: Color,
+    modifier: Modifier,
+    corner: Dp,
+    playing: Boolean
+) {
+    // A slow breathing halo, frozen while paused.
+    val pulse = rememberSpin(playing, 45f)
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val breathe = 1f + 0.05f * sin(Math.toRadians(pulse.floatValue.toDouble())).toFloat()
+            val haloRadius = size.minDimension * 0.62f * breathe
+
             drawCircle(
                 brush = Brush.radialGradient(
-                    listOf(accent.copy(alpha = 0.45f), Color.Transparent),
-                    center = Offset(size.width / 2f, size.height / 2f),
-                    radius = size.minDimension * 0.62f
+                    listOf(accent.copy(alpha = 0.42f), Color.Transparent),
+                    center = center,
+                    radius = haloRadius
                 ),
-                radius = size.minDimension * 0.62f,
-                center = Offset(size.width / 2f, size.height / 2f)
+                radius = haloRadius,
+                center = center
+            )
+            // Second, tighter halo gives the cover a lit edge.
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(accent.copy(alpha = 0.35f), Color.Transparent),
+                    center = center,
+                    radius = size.minDimension * 0.44f * breathe
+                ),
+                radius = size.minDimension * 0.44f * breathe,
+                center = center
             )
         }
         Box(
             modifier = Modifier
                 .fillMaxSize(0.92f)
-                .shadow(20.dp, RoundedCornerShape(corner))
+                .shadow(22.dp, RoundedCornerShape(corner), clip = false)
                 .clip(RoundedCornerShape(corner))
                 .background(
                     Brush.linearGradient(
@@ -121,6 +297,20 @@ private fun GlowArt(artworkUri: String?, accent: Color, modifier: Modifier, corn
                     listOf(accent.copy(alpha = 0.55f), Color(0xFF23262E))
                 )
             )
+            // Glass reflection across the top-left corner.
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawRect(
+                    brush = Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.18f),
+                            Color.Transparent,
+                            Color.Transparent
+                        ),
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width * 0.8f, size.height * 0.8f)
+                    )
+                )
+            }
         }
     }
 }
@@ -128,61 +318,111 @@ private fun GlowArt(artworkUri: String?, accent: Color, modifier: Modifier, corn
 /* ---------------- vinyl ---------------- */
 
 @Composable
-private fun VinylArt(artworkUri: String?, accent: Color, modifier: Modifier) {
+private fun VinylArt(artworkUri: String?, accent: Color, modifier: Modifier, playing: Boolean) {
+    val spin = rememberSpin(playing, 40f)
+    val arm by animateFloatAsState(
+        targetValue = if (playing) 1f else 0f,
+        animationSpec = tween(700, easing = FastOutSlowInEasing),
+        label = "tonearm"
+    )
+
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
             val radius = size.minDimension / 2f
 
-            drawCircle(Color(0xFF101216), radius, center)
-            var r = radius * 0.97f
-            while (r > radius * 0.40f) {
+            // Soft shadow under the record.
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent),
+                    center = Offset(center.x, center.y + radius * 0.10f),
+                    radius = radius * 1.02f
+                ),
+                radius = radius * 1.02f,
+                center = Offset(center.x, center.y + radius * 0.10f)
+            )
+
+            // Disc body with a subtle vinyl sheen.
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(Color(0xFF23262C), Color(0xFF0C0E12), Color(0xFF050608)),
+                    center = Offset(center.x - radius * 0.3f, center.y - radius * 0.3f),
+                    radius = radius * 1.35f
+                ),
+                radius = radius,
+                center = center
+            )
+
+            // Grooves: finer near the label, slightly brighter at the edge.
+            var r = radius * 0.975f
+            while (r > radius * 0.42f) {
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.05f),
+                    color = Color.White.copy(alpha = 0.045f),
                     radius = r,
                     center = center,
                     style = Stroke(width = 1f)
                 )
-                r -= radius * 0.035f
+                r -= radius * 0.022f
             }
-            drawCircle(
-                color = Color.White.copy(alpha = 0.10f),
-                radius = radius * 0.995f,
-                center = center,
-                style = Stroke(width = 2.dp.toPx())
-            )
 
-            // Sheen across the record
+            // Rotating light sweep: the only groove-level cue that it is spinning.
+            rotate(spin.floatValue, center) {
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.16f),
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.10f),
+                            Color.Transparent
+                        ),
+                        center = center
+                    ),
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = Offset(center.x - radius * 0.97f, center.y - radius * 0.97f),
+                    size = Size(radius * 1.94f, radius * 1.94f),
+                    style = Stroke(width = radius * 0.55f)
+                )
+            }
+
+            // Static specular highlight from the top-left light.
             drawArc(
                 brush = Brush.linearGradient(
-                    listOf(Color.Transparent, Color.White.copy(alpha = 0.16f), Color.Transparent)
+                    listOf(Color.Transparent, Color.White.copy(alpha = 0.14f), Color.Transparent),
+                    start = Offset(center.x - radius, center.y - radius),
+                    end = Offset(center.x + radius, center.y + radius)
                 ),
                 startAngle = 200f,
-                sweepAngle = 70f,
+                sweepAngle = 65f,
                 useCenter = false,
                 topLeft = Offset(center.x - radius * 0.9f, center.y - radius * 0.9f),
                 size = Size(radius * 1.8f, radius * 1.8f),
-                style = Stroke(width = radius * 0.18f, cap = StrokeCap.Round)
+                style = Stroke(width = radius * 0.16f, cap = StrokeCap.Round)
             )
 
-            // Tonearm
-            val pivot = Offset(size.width * 0.90f, size.height * 0.10f)
-            drawCircle(Color(0xFFE6E8EC), radius * 0.055f, pivot)
-            val armEnd = Offset(center.x + radius * 0.42f, center.y - radius * 0.30f)
-            drawLine(
-                color = Color(0xFFE6E8EC),
-                start = pivot,
-                end = armEnd,
-                strokeWidth = radius * 0.028f,
-                cap = StrokeCap.Round
+            // Outer rim.
+            drawCircle(
+                color = Color.White.copy(alpha = 0.12f),
+                radius = radius * 0.995f,
+                center = center,
+                style = Stroke(width = 1.5.dp.toPx())
             )
-            drawCircle(Color(0xFFB9BDC4), radius * 0.03f, armEnd)
+            drawCircle(
+                color = accent.copy(alpha = 0.30f),
+                radius = radius * 0.98f,
+                center = center,
+                style = Stroke(width = 1.dp.toPx())
+            )
         }
 
-        // Label with the cover
+        // The label (with the cover) is what visibly turns.
         Box(
             modifier = Modifier
-                .fillMaxSize(0.52f)
+                .fillMaxSize(0.54f)
+                .graphicsLayer { rotationZ = spin.floatValue }
+                .shadow(6.dp, CircleShape)
                 .clip(CircleShape)
                 .background(accent.copy(alpha = 0.35f))
         ) {
@@ -194,59 +434,125 @@ private fun VinylArt(artworkUri: String?, accent: Color, modifier: Modifier) {
                 )
             )
         }
+
+        // Spindle hole stays still, like a real record.
         Box(
             modifier = Modifier
-                .size(10.dp)
+                .size(9.dp)
                 .clip(CircleShape)
                 .background(Color(0xFF0A0B0E))
         )
+
+        // Tonearm: swings onto the record when playback starts.
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val radius = size.minDimension / 2f
+            val pivot = Offset(size.width * 0.90f, size.height * 0.08f)
+            val rest = Offset(center.x + radius * 0.78f, center.y - radius * 0.80f)
+            val engaged = Offset(center.x + radius * 0.40f, center.y - radius * 0.26f)
+            val needle = Offset(
+                rest.x + (engaged.x - rest.x) * arm,
+                rest.y + (engaged.y - rest.y) * arm
+            )
+
+            // Base plate.
+            drawCircle(Color(0xFF2A2E35), radius * 0.075f, pivot)
+            drawCircle(
+                color = Color.White.copy(alpha = 0.16f),
+                radius = radius * 0.075f,
+                center = pivot,
+                style = Stroke(width = 1.dp.toPx())
+            )
+
+            // Arm.
+            drawLine(
+                color = Color(0xFFDDE1E7),
+                start = pivot,
+                end = needle,
+                strokeWidth = radius * 0.024f,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = Color.White.copy(alpha = 0.55f),
+                start = pivot,
+                end = needle,
+                strokeWidth = radius * 0.008f,
+                cap = StrokeCap.Round
+            )
+
+            // Headshell.
+            drawCircle(Color(0xFFB9BDC4), radius * 0.038f, needle)
+            drawCircle(Color(0xFF6E747D), radius * 0.018f, needle)
+        }
     }
 }
 
 /* ---------------- cassette ---------------- */
 
 @Composable
-private fun CassetteArt(artworkUri: String?, accent: Color, modifier: Modifier) {
+private fun CassetteArt(artworkUri: String?, accent: Color, modifier: Modifier, playing: Boolean) {
+    // Reels turn slowly and in opposite directions.
+    val leftSpin = rememberSpin(playing, 55f)
+    val rightSpin = rememberSpin(playing, -55f)
+
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .shadow(14.dp, RoundedCornerShape(22.dp), clip = false)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xFF34373C))
+                .background(
+                    Brush.linearGradient(
+                        listOf(Color(0xFF3E4249), Color(0xFF2B2E34), Color(0xFF232529))
+                    )
+                )
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                // Shell highlights
+                // Shell edge and inner bevel.
                 drawRoundRect(
-                    color = Color.White.copy(alpha = 0.10f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(22.dp.toPx()),
-                    style = Stroke(width = 2.dp.toPx())
+                    color = Color.White.copy(alpha = 0.14f),
+                    cornerRadius = CornerRadius(22.dp.toPx()),
+                    style = Stroke(width = 1.5.dp.toPx())
                 )
-                // Screws
+                drawRoundRect(
+                    brush = Brush.linearGradient(
+                        listOf(Color.White.copy(alpha = 0.10f), Color.Transparent)
+                    ),
+                    cornerRadius = CornerRadius(22.dp.toPx()),
+                    style = Stroke(width = 4.dp.toPx())
+                )
+
+                // Screws.
                 listOf(
-                    Offset(size.width * 0.08f, size.height * 0.08f),
-                    Offset(size.width * 0.92f, size.height * 0.08f),
-                    Offset(size.width * 0.08f, size.height * 0.72f),
-                    Offset(size.width * 0.92f, size.height * 0.72f)
+                    Offset(size.width * 0.075f, size.height * 0.075f),
+                    Offset(size.width * 0.925f, size.height * 0.075f),
+                    Offset(size.width * 0.075f, size.height * 0.70f),
+                    Offset(size.width * 0.925f, size.height * 0.70f)
                 ).forEach { p ->
-                    drawCircle(Color(0xFF23252A), size.minDimension * 0.022f, p)
+                    drawCircle(Color(0xFF1C1E22), size.minDimension * 0.024f, p)
+                    drawCircle(
+                        color = Color(0xFF5A6068),
+                        radius = size.minDimension * 0.024f,
+                        center = p,
+                        style = Stroke(width = 1.dp.toPx())
+                    )
                     drawLine(
-                        color = Color(0xFF4A4E55),
-                        start = Offset(p.x - size.minDimension * 0.014f, p.y),
-                        end = Offset(p.x + size.minDimension * 0.014f, p.y),
+                        color = Color(0xFF6B727B),
+                        start = Offset(p.x - size.minDimension * 0.013f, p.y),
+                        end = Offset(p.x + size.minDimension * 0.013f, p.y),
                         strokeWidth = 1.5.dp.toPx()
                     )
                 }
             }
 
-            // Tape window with the cover
+            // Tape window with the cover behind it.
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 0.dp)
                     .fillMaxSize()
                     .padding(horizontal = 26.dp, vertical = 34.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF1B1D21))
+                    .background(Color(0xFF15171B))
             ) {
                 ArtImage(
                     artworkUri = artworkUri,
@@ -255,157 +561,272 @@ private fun CassetteArt(artworkUri: String?, accent: Color, modifier: Modifier) 
                         listOf(accent.copy(alpha = 0.45f), Color(0xFF1B1D21))
                     )
                 )
-
-                // Reels on top of the artwork
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val reelY = size.height * 0.56f
-                    listOf(size.width * 0.27f, size.width * 0.73f).forEach { x ->
-                        drawCircle(
-                            color = Color.Black.copy(alpha = 0.55f),
-                            radius = size.minDimension * 0.115f,
-                            center = Offset(x, reelY)
-                        )
-                        drawCircle(
-                            color = Color(0xFFB9BDC4),
-                            radius = size.minDimension * 0.10f,
-                            center = Offset(x, reelY),
-                            style = Stroke(width = 3.dp.toPx())
-                        )
-                        repeat(6) { i ->
-                            val angle = Math.toRadians((i * 60).toDouble())
-                            drawLine(
-                                color = Color(0xFFB9BDC4),
-                                start = Offset(x, reelY),
-                                end = Offset(
-                                    x + (size.minDimension * 0.10f * Math.cos(angle)).toFloat(),
-                                    reelY + (size.minDimension * 0.10f * Math.sin(angle)).toFloat()
-                                ),
-                                strokeWidth = 2.dp.toPx()
+                // Glass tint over the window so the reels read as "under glass".
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Black.copy(alpha = 0.10f), Color.Black.copy(alpha = 0.45f))
                             )
-                        }
-                        drawCircle(Color(0xFF8A9098), size.minDimension * 0.02f, Offset(x, reelY))
-                    }
-                    // Tape ribbon
+                        )
+                )
+
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val reelY = size.height * 0.58f
+                    val reelR = size.minDimension * 0.115f
+                    val leftX = size.width * 0.27f
+                    val rightX = size.width * 0.73f
+
+                    // Tape ribbon behind the reels.
                     drawLine(
-                        color = accent.copy(alpha = 0.85f),
-                        start = Offset(size.width * 0.27f, reelY),
-                        end = Offset(size.width * 0.73f, reelY),
-                        strokeWidth = 2.dp.toPx()
+                        color = Color(0xFF17191D),
+                        start = Offset(leftX, reelY),
+                        end = Offset(rightX, reelY),
+                        strokeWidth = reelR * 0.55f
                     )
+                    drawLine(
+                        color = accent.copy(alpha = 0.55f),
+                        start = Offset(leftX, reelY),
+                        end = Offset(rightX, reelY),
+                        strokeWidth = reelR * 0.10f
+                    )
+
+                    drawReel(leftX, reelY, reelR, leftSpin.floatValue)
+                    drawReel(rightX, reelY, reelR, rightSpin.floatValue)
                 }
             }
 
-            // Bottom label plate
+            // Bottom label plate with a small accent stripe.
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 22.dp)
-                    .fillMaxSize(0.42f)
-                    .background(Color(0xFF23252A), RoundedCornerShape(50))
-            )
+                    .padding(bottom = 26.dp)
+                    .fillMaxSize(0.46f)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xFF23252A))
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.10f),
+                        cornerRadius = CornerRadius(size.height / 2f),
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                    drawLine(
+                        color = accent.copy(alpha = 0.85f),
+                        start = Offset(size.width * 0.30f, size.height / 2f),
+                        end = Offset(size.width * 0.70f, size.height / 2f),
+                        strokeWidth = 3.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
         }
     }
+}
+
+/** One cassette reel: hub, teeth and a marker so rotation is visible. */
+private fun DrawScope.drawReel(cx: Float, cy: Float, radius: Float, angle: Float) {
+    drawCircle(Color.Black.copy(alpha = 0.45f), radius * 1.15f, Offset(cx, cy))
+    drawCircle(Color(0xFF9AA0A8), radius, Offset(cx, cy), style = Stroke(width = 3.dp.toPx()))
+    drawCircle(Color(0xFF6E747D), radius * 0.62f, Offset(cx, cy), style = Stroke(width = 1.5.dp.toPx()))
+
+    rotate(angle, Offset(cx, cy)) {
+        repeat(6) { i ->
+            val a = Math.toRadians((i * 60).toDouble())
+            drawLine(
+                color = Color(0xFFB9BDC4),
+                start = Offset(cx + radius * 0.30f * cos(a).toFloat(), cy + radius * 0.30f * sin(a).toFloat()),
+                end = Offset(cx + radius * 0.95f * cos(a).toFloat(), cy + radius * 0.95f * sin(a).toFloat()),
+                strokeWidth = 2.dp.toPx()
+            )
+        }
+        // A single brighter tooth makes the spin readable at a glance.
+        drawLine(
+            color = Color.White.copy(alpha = 0.85f),
+            start = Offset(cx, cy),
+            end = Offset(cx + radius * 0.95f, cy),
+            strokeWidth = 2.5.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+    }
+    drawCircle(Color(0xFF8A9098), radius * 0.20f, Offset(cx, cy))
 }
 
 /* ---------------- compact disc ---------------- */
 
 @Composable
-private fun CompactArt(artworkUri: String?, accent: Color, modifier: Modifier) {
+private fun CompactArt(artworkUri: String?, accent: Color, modifier: Modifier, playing: Boolean) {
+    val spin = rememberSpin(playing, 50f)
+
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .shadow(16.dp, RoundedCornerShape(26.dp), clip = false)
                 .clip(RoundedCornerShape(26.dp))
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xFF2A2D36), Color(0xFF1C1F26))
+                        listOf(Color(0xFF31353F), Color(0xFF1D2027), Color(0xFF15171C))
                     )
                 )
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val discCenter = Offset(size.width / 2f, size.height * 0.46f)
-                val discRadius = size.minDimension * 0.38f
+                val discCenter = Offset(size.width / 2f, size.height * 0.47f)
+                val discRadius = size.minDimension * 0.385f
 
-                // Speaker grilles
-                val dotRadius = size.minDimension * 0.008f
-                listOf(size.width * 0.07f, size.width * 0.93f).forEach { x ->
+                // Speaker grille dots either side of the disc.
+                val dotRadius = size.minDimension * 0.007f
+                listOf(size.width * 0.065f, size.width * 0.935f).forEach { x ->
                     var y = size.height * 0.30f
                     while (y < size.height * 0.62f) {
-                        drawCircle(Color.White.copy(alpha = 0.18f), dotRadius, Offset(x, y))
-                        y += dotRadius * 3.4f
+                        drawCircle(Color.White.copy(alpha = 0.16f), dotRadius, Offset(x, y))
+                        y += dotRadius * 3.6f
                     }
                 }
 
-                // Disc bed
-                drawCircle(Color(0xFF0E1014), discRadius * 1.12f, discCenter)
+                // Disc well (the recess the disc sits in).
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.08f),
-                    radius = discRadius * 1.12f,
+                    brush = Brush.radialGradient(
+                        listOf(Color(0xFF0A0B0E), Color(0xFF15171C)),
+                        center = discCenter,
+                        radius = discRadius * 1.16f
+                    ),
+                    radius = discRadius * 1.16f,
+                    center = discCenter
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.09f),
+                    radius = discRadius * 1.16f,
                     center = discCenter,
                     style = Stroke(width = 2.dp.toPx())
                 )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(accent.copy(alpha = 0.35f), Color.Transparent),
-                        center = discCenter,
-                        radius = discRadius
+
+                // The disc itself, spinning.
+                rotate(spin.floatValue, discCenter) {
+                    // Iridescent body.
+                    drawCircle(
+                        brush = Brush.sweepGradient(
+                            listOf(
+                                Color(0xFF2B2F38),
+                                accent.copy(alpha = 0.42f),
+                                Color(0xFF353A45),
+                                Color.White.copy(alpha = 0.20f),
+                                accent.copy(alpha = 0.28f),
+                                Color(0xFF2B2F38)
+                            ),
+                            center = discCenter
+                        ),
+                        radius = discRadius,
+                        center = discCenter
+                    )
+                    // Fine data rings.
+                    var r = discRadius * 0.96f
+                    while (r > discRadius * 0.42f) {
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.05f),
+                            radius = r,
+                            center = discCenter,
+                            style = Stroke(width = 1f)
+                        )
+                        r -= discRadius * 0.035f
+                    }
+                    // Rotating rainbow glints.
+                    listOf(0f, 120f, 240f).forEach { start ->
+                        drawArc(
+                            brush = Brush.sweepGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.22f),
+                                    Color.Transparent
+                                ),
+                                center = discCenter
+                            ),
+                            startAngle = start,
+                            sweepAngle = 40f,
+                            useCenter = false,
+                            topLeft = Offset(
+                                discCenter.x - discRadius * 0.82f,
+                                discCenter.y - discRadius * 0.82f
+                            ),
+                            size = Size(discRadius * 1.64f, discRadius * 1.64f),
+                            style = Stroke(width = discRadius * 0.34f)
+                        )
+                    }
+                }
+
+                // Static highlight arc over the disc.
+                drawArc(
+                    brush = Brush.linearGradient(
+                        listOf(Color.Transparent, Color.White.copy(alpha = 0.18f), Color.Transparent)
                     ),
-                    radius = discRadius,
-                    center = discCenter
+                    startAngle = 205f,
+                    sweepAngle = 60f,
+                    useCenter = false,
+                    topLeft = Offset(
+                        discCenter.x - discRadius * 0.88f,
+                        discCenter.y - discRadius * 0.88f
+                    ),
+                    size = Size(discRadius * 1.76f, discRadius * 1.76f),
+                    style = Stroke(width = discRadius * 0.20f, cap = StrokeCap.Round)
                 )
 
-                // Volume knob
+                // Centre hole ring.
+                drawCircle(Color(0xFF0C0E12), discRadius * 0.12f, discCenter)
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.20f),
+                    radius = discRadius * 0.12f,
+                    center = discCenter,
+                    style = Stroke(width = 1.5.dp.toPx())
+                )
+
+                // Volume knob bottom-right.
                 drawCircle(
                     color = Color(0xFF3A3E47),
-                    size.minDimension * 0.075f,
-                    Offset(size.width * 0.84f, size.height * 0.78f)
+                    size.minDimension * 0.072f,
+                    Offset(size.width * 0.845f, size.height * 0.79f)
                 )
                 drawCircle(
-                    color = accent.copy(alpha = 0.8f),
-                    size.minDimension * 0.02f,
-                    Offset(size.width * 0.855f, size.height * 0.755f)
+                    color = accent.copy(alpha = 0.85f),
+                    size.minDimension * 0.018f,
+                    Offset(size.width * 0.858f, size.height * 0.768f)
                 )
             }
 
-            // Cover inside the disc window
+            // Cover printed on the disc, turning with it.
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 0.dp)
-                    .fillMaxSize()
-                    .padding(horizontal = 0.dp)
+                    .fillMaxSize(0.58f)
+                    .align(Alignment.Center)
+                    .graphicsLayer {
+                        rotationZ = spin.floatValue
+                        translationY = -size.height * 0.03f
+                    }
+                    .clip(CircleShape)
+                    .background(Color(0xFF0E1014))
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize(0.62f)
-                        .align(Alignment.Center)
-                        .padding(bottom = 0.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF0E1014))
-                ) {
-                    ArtImage(
-                        artworkUri = artworkUri,
-                        modifier = Modifier.fillMaxSize(),
-                        placeholder = Brush.linearGradient(
-                            listOf(accent.copy(alpha = 0.4f), Color(0xFF0E1014))
-                        )
+                ArtImage(
+                    artworkUri = artworkUri,
+                    modifier = Modifier.fillMaxSize(),
+                    placeholder = Brush.linearGradient(
+                        listOf(accent.copy(alpha = 0.4f), Color(0xFF0E1014))
                     )
-                }
+                )
             }
 
-            // Status strip on the left
+            // Level strip on the left.
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(start = 22.dp, bottom = 22.dp)
-                    .size(width = 10.dp, height = 54.dp)
+                    .size(width = 8.dp, height = 52.dp)
                     .clip(RoundedCornerShape(50))
                     .background(Color.White.copy(alpha = 0.14f))
             ) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .size(width = 10.dp, height = 26.dp)
+                        .size(width = 8.dp, height = 26.dp)
                         .clip(RoundedCornerShape(50))
                         .background(accent)
                 )
