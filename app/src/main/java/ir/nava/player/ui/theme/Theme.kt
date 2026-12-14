@@ -114,16 +114,6 @@ val LocalOnNavaGradient = staticCompositionLocalOf { Color.White }
 fun onGradientColor(accent: Color): Color =
     if (accent.luminance() > 0.30f) Color(0xFF0B0F14) else Color.White
 
-/** Kept for callers that do not read the composition local. */
-val NavaAurora: Brush
-    get() = Brush.linearGradient(
-        listOf(NavaAccents.first().primary, NavaAccents.first().secondary)
-    )
-
-val NavaSoftGradient = Brush.linearGradient(
-    listOf(Color(0xFFE6FBF8), Color(0xFFE8F0FF))
-)
-
 private fun mix(base: Color, overlay: Color, amount: Float): Color = Color(
     red = base.red + (overlay.red - base.red) * amount,
     green = base.green + (overlay.green - base.green) * amount,

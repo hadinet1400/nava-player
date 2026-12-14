@@ -139,18 +139,6 @@ fun neonBackdrop(accent: Color): Brush = Brush.verticalGradient(
     listOf(accent.copy(alpha = 0.22f), Color(0xFF0B0E14), Color(0xFF05070B))
 )
 
-fun backdropFor(
-    style: PlayerStyle,
-    accent: Color,
-    background: Color
-): Brush = when (style) {
-    PlayerStyle.GLOW -> glowBackdrop(accent, background)
-    PlayerStyle.VINYL, PlayerStyle.COMPACT -> darkBackdrop()
-    PlayerStyle.CASSETTE -> cassetteBackdrop()
-    PlayerStyle.MINIMAL -> minimalBackdrop(accent, background)
-    PlayerStyle.NEON -> neonBackdrop(accent)
-}
-
 private val DarkOn = Color(0xFFF3F6FB)
 private val DarkMuted = Color(0xFFA3ADBC)
 private val DarkChip = Color(0xFF232833)

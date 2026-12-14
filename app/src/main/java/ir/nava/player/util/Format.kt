@@ -36,4 +36,3 @@ fun formatSpeed(speed: Float): String {
     }
 }
 
-fun formatCount(count: Int, unit: String): String = "$count $unit"

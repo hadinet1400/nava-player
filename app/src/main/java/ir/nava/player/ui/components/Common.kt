@@ -554,23 +554,6 @@ fun rememberPlaybackPosition(vm: PlayerViewModel, isPlaying: Boolean, mediaId: S
     return position
 }
 
-@Composable
-fun GradientBadge(text: String, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(NavaColors.VioletDeep.copy(alpha = 0.18f))
-            .padding(horizontal = 10.dp, vertical = 4.dp)
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Medium
-        )
-    }
-}
-
 /** Shared header used at the top of every player bottom sheet. */
 @Composable
 fun SheetTitle(
