@@ -208,7 +208,7 @@ fun AiSettingsScreen(onBack: () -> Unit) {
                                 }
                                 testing = false
                                 message = result.fold(
-                                    onSuccess = "کلید سالم است ✓",
+                                    onSuccess = { "کلید سالم است ✓" },
                                     onFailure = { it.message ?: "آزمایش ناموفق بود" }
                                 )
                             }
