@@ -247,8 +247,6 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    fun trackById(id: Long): AudioTrack? = _tracks.value.firstOrNull { it.id == id }
-
     fun favoriteTracks(): List<AudioTrack> {
         val favs = _favorites.value
         return _tracks.value.filter { favs.contains(it.id) }

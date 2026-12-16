@@ -133,17 +133,11 @@ class LibraryStore(context: Context) {
 
     fun savePosition(id: Long, positionMs: Long) {
         prefs.edit()
-            .putLong(KEY_LAST_ID, id)
-            .putLong(KEY_LAST_POS, positionMs)
             .putLong("pos_$id", positionMs)
             .apply()
     }
 
     fun positionFor(id: Long): Long = prefs.getLong("pos_$id", 0L)
-
-    fun lastPlayedId(): Long = prefs.getLong(KEY_LAST_ID, -1L)
-
-    fun lastPlayedPosition(): Long = prefs.getLong(KEY_LAST_POS, 0L)
 
     // ---------- direct links (browser) ----------
 
@@ -321,11 +315,6 @@ class LibraryStore(context: Context) {
         get() = prefs.getBoolean(KEY_CAMERA_KEEP, true)
         set(value) = prefs.edit().putBoolean(KEY_CAMERA_KEEP, value).apply()
 
-    /** Fade length in milliseconds around play/pause and track changes. */
-    var fadeMs: Int
-        get() = prefs.getInt(KEY_FADE_MS, 600)
-        set(value) = prefs.edit().putInt(KEY_FADE_MS, value).apply()
-
     /** Ramp the volume down at the end of a track and up at the start. */
     var crossfadeEnabled: Boolean
         get() = prefs.getBoolean(KEY_CROSSFADE, false)
@@ -483,10 +472,6 @@ class LibraryStore(context: Context) {
         get() = prefs.getLong(KEY_LAST_VIDEO, -1L)
         set(value) = prefs.edit().putLong(KEY_LAST_VIDEO, value).apply()
 
-    var lastVideoPosition: Long
-        get() = prefs.getLong(KEY_LAST_VIDEO_POS, 0L)
-        set(value) = prefs.edit().putLong(KEY_LAST_VIDEO_POS, value).apply()
-
     companion object {
         const val THEME_SYSTEM = 0
         const val THEME_DARK = 1
@@ -498,21 +483,17 @@ class LibraryStore(context: Context) {
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_PLAYLISTS = "playlists"
         private const val KEY_HISTORY = "history"
-        private const val KEY_LAST_ID = "last_id"
-        private const val KEY_LAST_POS = "last_pos"
         private const val KEY_THEME = "theme"
         private const val KEY_EQ_ENABLED = "eq_enabled"
         private const val KEY_EQ_PRESET = "eq_preset"
         private const val KEY_EQ_BANDS = "eq_bands"
         private const val KEY_SLEEP = "sleep_minutes"
         private const val KEY_LAST_VIDEO = "last_video"
-        private const val KEY_LAST_VIDEO_POS = "last_video_pos"
         private const val KEY_LINKS = "recent_links"
         private const val KEY_HIDDEN = "hidden_tracks"
         private const val KEY_LAST_TITLE = "last_title"
         private const val KEY_LAST_ARTIST = "last_artist"
         private const val KEY_CAMERA_KEEP = "camera_keep_playing"
-        private const val KEY_FADE_MS = "fade_ms"
         private const val KEY_CROSSFADE = "crossfade_enabled"
         private const val KEY_CROSSFADE_MS = "crossfade_ms"
         private const val KEY_PITCH = "playback_pitch"

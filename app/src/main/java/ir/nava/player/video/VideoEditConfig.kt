@@ -146,14 +146,4 @@ data class VideoEditConfig(
     val audioFormat: AudioOnlyFormat = AudioOnlyFormat.M4A,
     /** A second clip appended to the end of the first one. */
     val appendUri: android.net.Uri? = null
-) {
-    val clipDurationMs: Long get() = (endMs - startMs).coerceAtLeast(0L)
-
-    /** True when nothing would change, so exporting is pointless. */
-    val isUntouched: Boolean
-        get() = speed == 1f && rotationDegrees == 0f && !flipHorizontal && !flipVertical &&
-            aspectRatio == null && targetHeight == null && filter == VideoFilter.NONE &&
-            format == VideoOutputFormat.MP4_H264 && quality == VideoQuality.AUTO &&
-            audioBitrateKbps == 0 && !mute && volume == 1f && caption.isNullOrBlank() &&
-            !audioOnly && appendUri == null
-}
+)

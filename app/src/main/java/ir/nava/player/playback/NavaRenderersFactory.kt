@@ -102,9 +102,4 @@ class NavaRenderersFactory(context: Context) : DefaultRenderersFactory(context) 
         out.add(FfmpegAudioRenderer(eventHandler, eventListener, audioSink))
     }
 
-    companion object {
-        /** True when the bundled FFmpeg libraries loaded on this device. */
-        fun softwareDecoderReady(): Boolean = runCatching { FfmpegLibrary.isAvailable() }
-            .getOrDefault(false)
-    }
 }

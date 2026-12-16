@@ -27,23 +27,9 @@ val Vazirmatn = FontFamily(
 
 object NavaColors {
     val Teal = Color(0xFF0E9F9F)
-    val TealLight = Color(0xFF2DD4BF)
     val Blue = Color(0xFF2F6FED)
-    val Indigo = Color(0xFF4F46E5)
-    val Purple = Color(0xFF8B5CF6)
-
-    // Legacy aliases kept so existing screens keep compiling.
     val Violet = Color(0xFF0E9F9F)
     val VioletDeep = Color(0xFF0E9F9F)
-    val Cyan = Color(0xFF2F6FED)
-    val Pink = Color(0xFF8B5CF6)
-
-    val Bg = Color(0xFFF2F5FA)
-    val Surface = Color(0xFFFFFFFF)
-    val SurfaceHigh = Color(0xFFFFFFFF)
-    val TextPrimary = Color(0xFF101828)
-    val TextMuted = Color(0xFF667085)
-    val Outline = Color(0xFFDCE4EF)
 }
 
 /** One selectable colour identity for the whole app. */

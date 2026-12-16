@@ -276,18 +276,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         controller?.pause()
     }
 
-    /**
-     * Stops playback and empties the queue, which also hides the mini player
-     * everywhere. Used by the close button on that bar.
-     */
-    fun stopAndClear() {
-        val c = controller ?: return
-        c.stop()
-        c.clearMediaItems()
-        _miniHidden.value = false
-        refresh(c)
-    }
-
     fun next() = controller?.seekToNextMediaItem()
 
     fun previous() {
@@ -296,12 +284,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun seekTo(positionMs: Long) = controller?.seekTo(positionMs.coerceAtLeast(0L))
-
-    fun seekBy(deltaMs: Long) {
-        val c = controller ?: return
-        val target = (c.currentPosition + deltaMs).coerceIn(0L, c.duration.coerceAtLeast(0L))
-        c.seekTo(target)
-    }
 
     fun setShuffle(enabled: Boolean) {
         controller?.shuffleModeEnabled = enabled
@@ -381,8 +363,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val pos = c.currentPosition
         if (pos > 1_000L) store.savePosition(id, pos)
     }
-
-    fun lastPlayedTrackId(): Long = store.lastPlayedId()
 
     override fun onCleared() {
         saveCurrentPosition()

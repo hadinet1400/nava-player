@@ -2,7 +2,6 @@ package ir.nava.player.playback
 
 import android.app.PendingIntent
 import android.content.Intent
-import android.media.AudioAttributes as PlatformAudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build

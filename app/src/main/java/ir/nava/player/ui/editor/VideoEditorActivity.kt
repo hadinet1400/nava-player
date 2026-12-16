@@ -3,7 +3,6 @@ package ir.nava.player.ui.editor
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color as AndroidColor
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -103,7 +102,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.C
