@@ -74,7 +74,12 @@ class PlaybackService : MediaSessionService() {
 
         exo.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) requestFocus() else abandonFocus()
+                if (isPlaying) {
+                    requestFocus()
+                } else {
+                    abandonFocus()
+                    AudioLevel.reset()
+                }
             }
 
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {

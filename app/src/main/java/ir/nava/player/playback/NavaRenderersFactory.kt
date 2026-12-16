@@ -2,10 +2,12 @@ package ir.nava.player.playback
 
 import android.content.Context
 import android.os.Handler
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegAudioRenderer
@@ -23,6 +25,24 @@ class NavaRenderersFactory(context: Context) : DefaultRenderersFactory(context) 
 
     init {
         setEnableDecoderFallback(true)
+    }
+
+    /**
+     * Adds a small pass-through processor behind the audio sink so the DJ
+     * skin can follow the loudness of the song. The sound itself is not
+     * changed in any way; when the DJ skin is not chosen the value is just
+     * ignored.
+     */
+    override fun buildAudioSink(
+        context: Context,
+        enableFloatOutput: Boolean,
+        enableAudioTrackPlaybackParams: Boolean
+    ): AudioSink {
+        return DefaultAudioSink.Builder(context)
+            .setEnableFloatOutput(enableFloatOutput)
+            .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+            .setAudioProcessors(arrayOf<AudioProcessor>(AudioLevelTap()))
+            .build()
     }
 
     override fun buildVideoRenderers(

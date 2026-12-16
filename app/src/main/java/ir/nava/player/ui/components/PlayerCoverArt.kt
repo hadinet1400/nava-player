@@ -17,6 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import ir.nava.player.playback.AudioLevel
 import ir.nava.player.ui.theme.PlayerStyle
 import kotlin.math.cos
 import kotlin.math.sin
@@ -68,6 +70,7 @@ fun PlayerCoverArt(
         PlayerStyle.COMPACT -> CompactArt(artworkUri, accent, modifier, playing)
         PlayerStyle.MINIMAL -> MinimalArt(artworkUri, accent, modifier, corner, playing)
         PlayerStyle.NEON -> NeonArt(artworkUri, accent, modifier, corner, playing)
+        PlayerStyle.DJ -> DjArt(artworkUri, accent, modifier, corner, playing)
     }
 }
 
@@ -831,6 +834,107 @@ private fun CompactArt(artworkUri: String?, accent: Color, modifier: Modifier, p
                         .background(accent)
                 )
             }
+        }
+    }
+}
+
+/* ---------------- dj ---------------- */
+
+/**
+ * DJ skin cover: the album art sits in the middle of a ring of light bars
+ * that jump with the loudness of the song, plus a glow that breathes with
+ * every beat. When nothing is playing the bars rest and a slow idle wave
+ * keeps the cover from looking frozen.
+ */
+@Composable
+private fun DjArt(
+    artworkUri: String?,
+    accent: Color,
+    modifier: Modifier,
+    corner: Dp,
+    playing: Boolean
+) {
+    val level by AudioLevel.level.collectAsState()
+    val beat by animateFloatAsState(
+        targetValue = if (playing) level else 0f,
+        animationSpec = tween(90),
+        label = "djBeat"
+    )
+    val spin = rememberSpin(playing, 28f)
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val maxR = size.minDimension / 2f
+            val idle = if (playing) {
+                0.26f + 0.18f * (0.5f + 0.5f * sin(Math.toRadians(spin.floatValue * 2.0)).toFloat())
+            } else {
+                0f
+            }
+            val energy = if (beat > 0.03f) beat else idle
+
+            // Halo behind the cover.
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(
+                        accent.copy(alpha = 0.30f + 0.38f * energy),
+                        accent.copy(alpha = 0.10f + 0.14f * energy),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = maxR * (0.86f + 0.12f * energy)
+                ),
+                radius = maxR * (0.86f + 0.12f * energy),
+                center = center
+            )
+
+            // Ring of light bars turning slowly and bouncing with the sound.
+            val barCount = 44
+            val baseR = maxR * 0.80f
+            rotate(spin.floatValue, center) {
+                for (i in 0 until barCount) {
+                    val angle = Math.toRadians((i.toFloat() / barCount * 360f).toDouble())
+                    val dir = Offset(cos(angle).toFloat(), sin(angle).toFloat())
+                    val wave = 0.5f + 0.5f * sin(i * 0.62f + spin.floatValue / 18f)
+                    val height = maxR * (0.035f + 0.19f * energy * (0.35f + 0.65f * wave))
+                    drawLine(
+                        color = if (i % 3 == 0) accent else Color.White.copy(alpha = 0.50f + 0.35f * energy),
+                        start = Offset(center.x + dir.x * baseR, center.y + dir.y * baseR),
+                        end = Offset(center.x + dir.x * (baseR + height), center.y + dir.y * (baseR + height)),
+                        strokeWidth = maxR * 0.022f,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+
+            // Thin ring right around the cover.
+            drawCircle(
+                color = accent.copy(alpha = 0.35f + 0.45f * energy),
+                radius = maxR * 0.735f,
+                center = center,
+                style = Stroke(width = 2.dp.toPx())
+            )
+        }
+
+        // The cover itself, gently pumping on loud moments.
+        Box(
+            modifier = Modifier
+                .fillMaxSize(0.60f)
+                .graphicsLayer {
+                    val scale = 1f + 0.035f * beat
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .shadow(18.dp, RoundedCornerShape(corner), clip = false)
+                .clip(RoundedCornerShape(corner))
+        ) {
+            ArtImage(
+                artworkUri = artworkUri,
+                modifier = Modifier.fillMaxSize(),
+                placeholder = Brush.linearGradient(
+                    listOf(Color(0xFF2B1A4D), Color(0xFF0F2F44))
+                )
+            )
         }
     }
 }

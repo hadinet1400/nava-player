@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.QueueMusic
@@ -76,11 +77,18 @@ fun TrackActionsHost(
     var deleteMessage by remember { mutableStateOf<String?>(null) }
     var showLyrics by remember { mutableStateOf(false) }
     var showTags by remember { mutableStateOf(false) }
+    var choosingFolder by remember { mutableStateOf(false) }
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val deleteMedia = rememberMediaDeleter { removed ->
         deleteMessage = if (removed) "فایل از گوشی حذف شد." else "حذف انجام نشد."
         if (removed) {
+            library.refresh()
+        }
+    }
+    val moveMedia = rememberMediaMover { moved ->
+        deleteMessage = if (moved) "آهنگ به پوشهٔ جدید منتقل شد." else "انتقال انجام نشد."
+        if (moved) {
             library.refresh()
         }
     }
@@ -97,6 +105,18 @@ fun TrackActionsHost(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 32.dp)
         ) {
+            if (choosingFolder) {
+                MoveDestinationList(
+                    isVideo = false,
+                    title = track.title,
+                    onCancel = { choosingFolder = false },
+                    onMove = { path ->
+                        choosingFolder = false
+                        onDismiss()
+                        moveMedia(track.uri, path)
+                    }
+                )
+            } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AlbumArt(track.artworkUri.toString(), size = 56.dp, corner = 12.dp)
                 Spacer(Modifier.width(12.dp))
@@ -147,6 +167,9 @@ fun TrackActionsHost(
             ActionRow(Icons.Filled.Edit, "ویرایش آهنگ") {
                 onDismiss()
                 onOpenEditor(track)
+            }
+            ActionRow(Icons.Filled.DriveFileMove, "انتقال به پوشه (مثلاً Music)") {
+                choosingFolder = true
             }
             ActionRow(Icons.Filled.Share, "هم‌رسانی") {
                 shareMedia(
@@ -236,6 +259,7 @@ fun TrackActionsHost(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
+            }
             }
         }
     }

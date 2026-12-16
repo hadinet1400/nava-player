@@ -95,6 +95,7 @@ import ir.nava.player.data.LibraryStore
 import ir.nava.player.playback.PlayerViewModel
 import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.components.AlbumArt
+import ir.nava.player.ui.components.DjLightsLayer
 import ir.nava.player.ui.components.EqualizerPanel
 import ir.nava.player.ui.components.PlayerCoverArt
 import ir.nava.player.ui.components.KaraokeOverlay
@@ -200,6 +201,14 @@ fun PlayerScreen(
                             )
                         )
                     )
+            )
+        }
+
+        if (style == PlayerStyle.DJ) {
+            DjLightsLayer(
+                accent = MaterialTheme.colorScheme.primary,
+                playing = state.isPlaying,
+                modifier = Modifier.fillMaxSize()
             )
         }
 
@@ -325,7 +334,8 @@ fun PlayerScreen(
                 onColor = skin.onColor,
                 mutedColor = skin.mutedColor,
                 panelColor = skin.panelColor,
-                accent = MaterialTheme.colorScheme.primary
+                accent = MaterialTheme.colorScheme.primary,
+                playing = state.isPlaying
             )
 
             Spacer(Modifier.height(8.dp))

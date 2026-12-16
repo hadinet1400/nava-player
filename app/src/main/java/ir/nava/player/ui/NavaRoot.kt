@@ -58,6 +58,11 @@ import androidx.core.content.ContextCompat
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
+import ir.nava.player.data.AudioTrack
+import ir.nava.player.data.IncomingMedia
+import ir.nava.player.data.describeIncoming
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.navigation.compose.rememberNavController
 import ir.nava.player.data.AudioTrack
 import ir.nava.player.playback.PlayerViewModel
@@ -95,7 +100,12 @@ private val tabs = listOf(
 )
 
 @Composable
-fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
+fun NavaRoot(
+    library: LibraryViewModel,
+    player: PlayerViewModel,
+    incoming: IncomingMedia? = null,
+    onIncomingConsumed: () -> Unit = {}
+) {
     val context = LocalContext.current
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -105,6 +115,42 @@ fun NavaRoot(library: LibraryViewModel, player: PlayerViewModel) {
     val position = rememberPlaybackPosition(player, state.isPlaying, state.mediaId)
 
     var hasPermission by remember { mutableStateOf(hasAnyMediaPermission(context)) }
+
+    // "Open with": a file handed to Nava from another app. Video files open
+    // directly in the video player, songs start playing in the music player.
+    LaunchedEffect(incoming?.token) {
+        val media = incoming ?: return@LaunchedEffect
+        val info = withContext(Dispatchers.IO) { describeIncoming(context, media) }
+        runCatching {
+            context.grantUriPermission(
+                context.packageName,
+                media.uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        if (info.isVideo) {
+            player.pause()
+            val intent = VideoPlayerActivity.intentForUri(context, media.uri, info.title)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(intent)
+        } else {
+            val track = AudioTrack(
+                id = -(kotlin.math.abs(media.uri.toString().hashCode().toLong()) % 1_000_000_000L + 10L),
+                uri = media.uri,
+                title = info.title,
+                artist = "باز شده از برنامهٔ دیگر",
+                album = "",
+                albumId = 0L,
+                durationMs = info.durationMs,
+                folder = "",
+                dateAdded = System.currentTimeMillis(),
+                mimeType = info.mimeType
+            )
+            player.playExternal(track)
+            navController.navigate("player") { launchSingleTop = true }
+        }
+        onIncomingConsumed()
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()

@@ -2,6 +2,7 @@ package ir.nava.player.ui.theme
 
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -21,7 +22,8 @@ enum class PlayerStyle(
     CASSETTE(2, "نوار کاست", "قاب کاست با نوار رنگی وسط و کنترل‌های ساده"),
     COMPACT(3, "CD", "کاور دایره‌ای براق با حلقهٔ نور و فضای تیره"),
     MINIMAL(4, "مینیمال", "کاور بزرگ و تمیز با فضای خالی و کنترل‌های آرام"),
-    NEON(5, "نئون", "قاب تیره با نور نئونی متحرک دور کاور");
+    NEON(5, "نئون", "قاب تیره با نور نئونی متحرک دور کاور"),
+    DJ(6, "دی‌جی", "نورها، پرتوها و نوارهای اکولایزر با صدای آهنگ بالا و پایین می‌شوند");
 
     companion object {
         fun fromId(id: Int): PlayerStyle =
@@ -95,6 +97,15 @@ fun layoutFor(style: PlayerStyle): PlayerLayout = when (style) {
         showVinylRings = false,
         showCassetteFrame = false
     )
+    PlayerStyle.DJ -> PlayerLayout(
+        coverWidthFraction = 0.70f,
+        coverCorner = 26.dp,
+        circularCover = false,
+        blurBackground = true,
+        scrimAlpha = 0.74f,
+        showVinylRings = false,
+        showCassetteFrame = false
+    )
 }
 
 /**
@@ -137,6 +148,15 @@ fun minimalBackdrop(accent: Color, background: Color): Brush = Brush.verticalGra
 /** Dark backdrop for the neon skin, with the accent bleeding in at the top. */
 fun neonBackdrop(accent: Color): Brush = Brush.verticalGradient(
     listOf(accent.copy(alpha = 0.22f), Color(0xFF0B0E14), Color(0xFF05070B))
+)
+
+/** Dark club backdrop for the DJ skin; the lights layer does the rest. */
+fun djBackdrop(accent: Color): Brush = Brush.verticalGradient(
+    listOf(
+        Color(0xFF12081F),
+        accent.copy(alpha = 0.16f).compositeOver(Color(0xFF0A0713)),
+        Color(0xFF06040B)
+    )
 )
 
 private val DarkOn = Color(0xFFF3F6FB)
@@ -223,6 +243,17 @@ fun skinFor(
         trackColor = Color(0xFF2A3342),
         panelColor = Color(0xFF0F131B),
         tileColor = Color(0xFF1A2331),
+        dark = true
+    )
+    PlayerStyle.DJ -> PlayerSkin(
+        backdrop = djBackdrop(accent),
+        scrim = Color(0xFF06040B),
+        onColor = DarkOn,
+        mutedColor = Color(0xFFB6B0C8),
+        chipColor = Color(0xFF1B1430),
+        trackColor = Color(0xFF342A4D),
+        panelColor = Color(0xFF120D20),
+        tileColor = Color(0xFF1E1733),
         dark = true
     )
 }

@@ -10,6 +10,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,6 +33,9 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -41,28 +47,48 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import ir.nava.player.data.AudioTrack
 import ir.nava.player.ui.LibraryViewModel
+import ir.nava.player.util.formatSpeed
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+/** Auto-scroll speed choices, cycled by the speed button. */
+private val lyricScrollSpeeds = listOf(0.5f, 1f, 1.5f, 2f, 3f)
 
 /**
  * The lyrics block that lives inside the player, under the track title:
  * a single row that opens and closes, like the MIUI player. When there is
  * no text yet it offers "افزودن"; otherwise it shows the lyrics, highlights
  * the line being sung and allows editing right there.
+ *
+ * The text scrolls by itself: synced lyrics follow the line being sung and
+ * plain lyrics move down at a chosen speed. The pause button stops the
+ * movement, the speed button cycles 0.5×…3×, dragging the text by hand
+ * pauses auto-scroll until "برگشت" is tapped.
  */
 @Composable
 fun PlayerLyricsSection(
@@ -73,9 +99,11 @@ fun PlayerLyricsSection(
     mutedColor: Color,
     panelColor: Color,
     accent: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    playing: Boolean = false
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
 
     var expanded by remember(track?.id) { mutableStateOf(false) }
     var loading by remember(track?.id) { mutableStateOf(false) }
@@ -83,6 +111,16 @@ fun PlayerLyricsSection(
     var embedded by remember(track?.id) { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
+
+    // Auto-scroll controls.
+    var autoScroll by remember(track?.id) { mutableStateOf(true) }
+    var paused by remember(track?.id) { mutableStateOf(false) }
+    var speedIndex by remember(track?.id) { mutableStateOf(1) }
+    val scrollState = rememberScrollState()
+    val isDragged by scrollState.interactionSource.collectIsDraggedAsState()
+    val linePositions = remember(track?.id) { mutableStateMapOf<Int, Int>() }
+    var viewportHeight by remember { mutableIntStateOf(0) }
+    var activeLineHeight by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(track?.id) {
         val current = track ?: return@LaunchedEffect
@@ -97,6 +135,40 @@ fun PlayerLyricsSection(
     val synced = lines.any { it.timeMs != null }
     val activeIndex = if (synced) activeLyricIndex(lines, positionMs) else -1
     val chevron by animateFloatAsState(if (expanded) 180f else 0f, label = "lyricsChevron")
+
+    // Touching the lyrics by hand takes over; the follow button gives it back.
+    LaunchedEffect(isDragged) {
+        if (isDragged) autoScroll = false
+    }
+
+    // Synced lyrics: keep the line being sung in the middle of the window.
+    LaunchedEffect(expanded, synced, activeIndex, autoScroll, paused, viewportHeight) {
+        if (!expanded || !synced || !autoScroll || paused || activeIndex < 0) {
+            return@LaunchedEffect
+        }
+        val target = snapshotFlow {
+            val y = linePositions[activeIndex]
+            val vh = viewportHeight
+            if (y != null && vh > 0) y - vh / 2 + activeLineHeight / 2 else null
+        }.filterNotNull().first()
+        scrollState.animateScrollTo(target.coerceIn(0, scrollState.maxValue))
+    }
+
+    // Plain lyrics without timestamps: drift down at the chosen speed while
+    // the song is playing.
+    LaunchedEffect(expanded, synced, autoScroll, paused, playing, speedIndex) {
+        if (!expanded || synced || !autoScroll || paused || !playing) {
+            return@LaunchedEffect
+        }
+        val pixelsPerSecond = with(density) { 16.dp.toPx() } * lyricScrollSpeeds[speedIndex]
+        var lastFrame = withFrameNanos { it }
+        while (scrollState.value < scrollState.maxValue) {
+            val frame = withFrameNanos { it }
+            val dt = ((frame - lastFrame) / 1_000_000_000f).coerceIn(0f, 0.1f)
+            lastFrame = frame
+            scrollState.scrollBy(pixelsPerSecond * dt)
+        }
+    }
 
     val importer = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -260,11 +332,87 @@ fun PlayerLyricsSection(
                         )
                     }
                 } else {
+                    // Controls: pause / resume, speed, and return to auto-scroll.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(accent.copy(alpha = if (paused) 0.28f else 0.14f))
+                                .clickable { paused = !paused },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                                contentDescription = if (paused) "ادامهٔ حرکت متن" else "توقف حرکت متن",
+                                tint = accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "سرعت ${formatSpeed(lyricScrollSpeeds[speedIndex])}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = onColor,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(onColor.copy(alpha = 0.08f))
+                                .clickable {
+                                    speedIndex = (speedIndex + 1) % lyricScrollSpeeds.size
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = when {
+                                paused -> "متوقف"
+                                synced -> "هم‌راه با آهنگ"
+                                else -> "خودکار"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = mutedColor,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1
+                        )
+                        if (!autoScroll) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(accent.copy(alpha = 0.2f))
+                                    .clickable {
+                                        autoScroll = true
+                                        paused = false
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.MyLocation,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "برگشت",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = accent,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 150.dp)
-                            .verticalScroll(rememberScrollState())
+                            .onSizeChanged { viewportHeight = it.height }
+                            .verticalScroll(scrollState)
                     ) {
                         lines.forEachIndexed { index, line ->
                             val active = synced && index == activeIndex
@@ -277,7 +425,15 @@ fun PlayerLyricsSection(
                                     else -> onColor
                                 },
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                modifier = Modifier.padding(vertical = 2.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onGloballyPositioned { coords ->
+                                        linePositions[index] = coords.positionInParent().y.roundToInt()
+                                        if (index == activeIndex) {
+                                            activeLineHeight = coords.size.height
+                                        }
+                                    }
+                                    .padding(vertical = 3.dp)
                             )
                         }
                     }

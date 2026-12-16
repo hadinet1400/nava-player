@@ -101,6 +101,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var pendingExternal: AudioTrack? = null
+
     init {
         connect()
         viewModelScope.launch {
@@ -126,8 +128,24 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     store.pitch.coerceIn(0.5f, 2f)
                 )
                 refresh(c)
+                pendingExternal?.let { track ->
+                    pendingExternal = null
+                    playTrack(track)
+                }
             }
         }, ContextCompat.getMainExecutor(context))
+    }
+
+    /**
+     * Plays a song handed over by another app ("Open with"). If the controller
+     * is still connecting, the request is kept and played as soon as it is ready.
+     */
+    fun playExternal(track: AudioTrack) {
+        if (controller == null) {
+            pendingExternal = track
+            return
+        }
+        playTrack(track)
     }
 
     private fun refresh(player: Player?) {

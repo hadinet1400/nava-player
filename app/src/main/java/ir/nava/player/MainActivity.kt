@@ -1,5 +1,6 @@
 package ir.nava.player
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
@@ -16,7 +17,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
+import ir.nava.player.data.IncomingMedia
 import ir.nava.player.data.LibraryStore
+import ir.nava.player.data.incomingMediaFrom
 import ir.nava.player.playback.PlayerViewModel
 import ir.nava.player.security.AppLock
 import ir.nava.player.security.LockBus
@@ -29,11 +32,19 @@ class MainActivity : FragmentActivity() {
 
     private lateinit var lock: AppLock
     private val locked = mutableStateOf(false)
+    private val incoming = mutableStateOf<IncomingMedia?>(null)
     private var leftAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applySystemBars(isDark = systemIsDark())
+
+        // Started from "Open with" in another app (file manager, browser…).
+        // On a configuration change the same intent is re-delivered, so only
+        // read it when the activity is freshly created.
+        if (savedInstanceState == null) {
+            incoming.value = incomingMediaFrom(intent)
+        }
 
         lock = AppLock(this)
         locked.value = lock.isEnabled
@@ -64,11 +75,22 @@ class MainActivity : FragmentActivity() {
                             onUnlocked = { locked.value = false }
                         )
                     } else {
-                        NavaRoot(library = library, player = player)
+                        NavaRoot(
+                            library = library,
+                            player = player,
+                            incoming = incoming.value,
+                            onIncomingConsumed = { incoming.value = null }
+                        )
                     }
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        incomingMediaFrom(intent)?.let { incoming.value = it }
     }
 
     override fun onStart() {
