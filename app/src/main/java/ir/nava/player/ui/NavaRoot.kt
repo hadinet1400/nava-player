@@ -64,7 +64,6 @@ import ir.nava.player.data.describeIncoming
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.navigation.compose.rememberNavController
-import ir.nava.player.data.AudioTrack
 import ir.nava.player.playback.PlayerViewModel
 import ir.nava.player.ui.components.MiniPlayer
 import ir.nava.player.ui.components.MiniPlayerRestore
