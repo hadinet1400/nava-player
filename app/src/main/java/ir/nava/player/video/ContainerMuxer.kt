@@ -11,6 +11,7 @@ import androidx.media3.common.util.MediaFormatUtil
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.muxer.Muxer
 import androidx.media3.muxer.Muxer.MuxerException
+import androidx.media3.muxer.Muxer.TrackToken
 import com.google.common.collect.ImmutableList
 import java.io.IOException
 import java.nio.ByteBuffer
