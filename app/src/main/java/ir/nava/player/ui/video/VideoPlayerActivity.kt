@@ -32,9 +32,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -66,6 +73,9 @@ import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NightsStay
@@ -112,6 +122,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -143,6 +154,7 @@ import ir.nava.player.data.VideoItem
 import ir.nava.player.security.AppLock
 import ir.nava.player.ui.theme.NavaTheme
 import ir.nava.player.util.formatDuration
+import ir.nava.player.util.formatSpeed
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.cancelChildren
@@ -173,6 +185,7 @@ class VideoPlayerActivity : ComponentActivity() {
     internal val nightMode = mutableStateOf(false)
     internal val boostDb = mutableStateOf(0)
     internal val backgroundPlay = mutableStateOf(true)
+    internal val videoSkipMs = mutableStateOf(10_000)
 
     private var enhancer: LoudnessEnhancer? = null
     private val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -197,6 +210,7 @@ class VideoPlayerActivity : ComponentActivity() {
         nightMode.value = store.nightMode
         boostDb.value = store.videoBoostDb
         backgroundPlay.value = store.backgroundPlayback
+        videoSkipMs.value = store.videoSkipMs
 
         player = ExoPlayer.Builder(this)
             .setRenderersFactory(ir.nava.player.playback.NavaRenderersFactory(this))
@@ -553,6 +567,11 @@ class VideoPlayerActivity : ComponentActivity() {
         store.backgroundPlayback = enabled
     }
 
+    fun setVideoSkip(ms: Int) {
+        videoSkipMs.value = ms
+        store.videoSkipMs = ms
+    }
+
     /* ---------------- screenshot ---------------- */
 
     fun captureFrame() {
@@ -730,10 +749,20 @@ private fun VideoPlayerScreen(
     }
     val lock = remember { AppLock(context) }
 
+    val accent = MaterialTheme.colorScheme.primary
+    val accentSecondary = MaterialTheme.colorScheme.secondary
+
     var isPlaying by remember { mutableStateOf(player.isPlaying) }
+    var ended by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(false) }
-    var position by remember { mutableLongStateOf(player.currentPosition) }
-    var duration by remember { mutableLongStateOf(0L) }
+    // Position, duration and buffer are state objects read only in the draw
+    // phase or in tiny leaf composables, so playback ticks never recompose
+    // the whole player screen.
+    val positionState = remember {
+        mutableLongStateOf(player.currentPosition.coerceAtLeast(0L))
+    }
+    val durationState = remember { mutableLongStateOf(0L) }
+    val bufferedState = remember { mutableLongStateOf(0L) }
     var controlsVisible by remember { mutableStateOf(true) }
     var locked by remember { mutableStateOf(false) }
     var speed by remember { mutableFloatStateOf(1f) }
@@ -741,6 +770,7 @@ private fun VideoPlayerScreen(
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var showSettings by remember { mutableStateOf(false) }
     var showTracks by remember { mutableStateOf(false) }
+    var showMore by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
     var showUnlock by remember { mutableStateOf(false) }
     var onlineResults by remember { mutableStateOf<List<OnlineSubtitles.Result>>(emptyList()) }
@@ -748,16 +778,60 @@ private fun VideoPlayerScreen(
     var unlockPin by remember { mutableStateOf("") }
     var unlockError by remember { mutableStateOf<String?>(null) }
 
-    var seekPreview by remember { mutableStateOf<Long?>(null) }
-    var feedbackText by remember { mutableStateOf<String?>(null) }
+    val feedbackState = remember { mutableStateOf<FeedbackMsg?>(null) }
+    fun showFeedback(text: String) {
+        feedbackState.value = FeedbackMsg(text, (feedbackState.value?.id ?: 0) + 1)
+    }
+    val dragPreviewState = remember { mutableStateOf<Long?>(null) }
+    val seekDeltaState = remember { mutableIntStateOf(0) }
+    val gestureModeState = remember { mutableIntStateOf(0) }
+    val gesturePercentState = remember { mutableFloatStateOf(0f) }
+    var scrubbing by remember { mutableStateOf(false) }
+    var interactionTick by remember { mutableIntStateOf(0) }
+    fun touchControls() { interactionTick++ }
+
     var playError by remember { mutableStateOf<String?>(null) }
     var textOptions by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
     var audioOptions by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
     var subtitleOff by remember { mutableStateOf(true) }
     var rotation by remember { mutableIntStateOf(0) }
     var zoom by remember { mutableFloatStateOf(1f) }
+    var mirrorH by remember { mutableStateOf(false) }
+    var mirrorV by remember { mutableStateOf(false) }
     var abStart by remember { mutableStateOf<Long?>(null) }
     var abEnd by remember { mutableStateOf<Long?>(null) }
+    var repeatOne by remember { mutableStateOf(false) }
+    var skipMs by remember { mutableIntStateOf(activity.videoSkipMs.value) }
+
+    // Sleep timer: minutes to wait, seconds left, or stop at end of video.
+    var sleepMinutes by remember { mutableIntStateOf(0) }
+    var sleepGeneration by remember { mutableIntStateOf(0) }
+    val sleepRemaining = remember { mutableIntStateOf(0) }
+    val sleepAtEnd = remember { mutableStateOf(false) }
+
+    fun togglePlayPause() {
+        when {
+            ended -> {
+                ended = false
+                player.seekTo(0L)
+                player.play()
+            }
+            player.isPlaying -> player.pause()
+            else -> player.play()
+        }
+        touchControls()
+    }
+
+    fun skipBy(deltaMs: Long) {
+        val total = durationState.longValue
+        val target = (player.currentPosition + deltaMs).let { next ->
+            if (total > 0L) next.coerceIn(0L, total) else next.coerceAtLeast(0L)
+        }
+        player.seekTo(target)
+        val secs = faDigits((kotlin.math.abs(deltaMs) / 1000L).toString())
+        showFeedback(if (deltaMs < 0) "−$secs ثانیه" else "+$secs ثانیه")
+        touchControls()
+    }
 
     val subtitlePicker = androidx.activity.compose.rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -776,21 +850,20 @@ private fun VideoPlayerScreen(
         when (activity.requestedOrientation) {
             ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE -> {
                 activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                feedbackText = "حالت عمودی"
+                showFeedback("حالت عمودی")
             }
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT -> {
                 activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                feedbackText = "چرخش خودکار"
+                showFeedback("چرخش خودکار")
             }
             else -> {
                 activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                feedbackText = "حالت افقی"
+                showFeedback("حالت افقی")
             }
         }
+        touchControls()
     }
 
-    var dragPreview by remember { mutableStateOf<Long?>(null) }
-    var gestureMode by remember { mutableIntStateOf(0) }
     var startVolume by remember { mutableIntStateOf(0) }
     var maxVolume by remember { mutableIntStateOf(15) }
     var startBrightness by remember { mutableFloatStateOf(-1f) }
@@ -831,11 +904,22 @@ private fun VideoPlayerScreen(
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
-                if (playing) controlsVisible = false
+                // Pausing brings the controls back and keeps them on screen.
+                if (!playing) controlsVisible = true
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 buffering = playbackState == Player.STATE_BUFFERING
+                if (playbackState == Player.STATE_ENDED) {
+                    ended = true
+                    controlsVisible = true
+                    if (sleepAtEnd.value) {
+                        sleepAtEnd.value = false
+                        showFeedback("تایمر خواب: پایان ویدیو")
+                    }
+                } else if (playbackState == Player.STATE_READY) {
+                    ended = false
+                }
             }
 
             override fun onTracksChanged(tracks: Tracks) {
@@ -855,9 +939,10 @@ private fun VideoPlayerScreen(
 
     LaunchedEffect(Unit) {
         while (true) {
-            position = player.currentPosition.coerceAtLeast(0L)
-            duration = player.duration.coerceAtLeast(0L)
-            delay(300)
+            positionState.longValue = player.currentPosition.coerceAtLeast(0L)
+            durationState.longValue = player.duration.coerceAtLeast(0L)
+            bufferedState.longValue = player.bufferedPosition.coerceAtLeast(0L)
+            delay(80)
         }
     }
 
@@ -879,18 +964,35 @@ private fun VideoPlayerScreen(
         }
     }
 
-    LaunchedEffect(controlsVisible, isPlaying, locked) {
-        if (controlsVisible && isPlaying && !locked) {
+    LaunchedEffect(
+        controlsVisible, isPlaying, locked, scrubbing,
+        showSettings, showTracks, showMore, interactionTick
+    ) {
+        if (controlsVisible && isPlaying && !locked && !scrubbing &&
+            !showSettings && !showTracks && !showMore
+        ) {
             delay(3_500)
             controlsVisible = false
         }
     }
 
-    LaunchedEffect(feedbackText) {
-        if (feedbackText != null) {
-            delay(900)
-            feedbackText = null
+    LaunchedEffect(sleepMinutes, sleepGeneration) {
+        if (sleepMinutes <= 0) {
+            sleepRemaining.intValue = 0
+            return@LaunchedEffect
         }
+        sleepRemaining.intValue = sleepMinutes * 60
+        while (sleepRemaining.intValue > 0) {
+            delay(1_000)
+            sleepRemaining.intValue -= 1
+        }
+        player.pause()
+        showFeedback("تایمر خواب: پخش متوقف شد")
+        sleepMinutes = 0
+    }
+
+    LaunchedEffect(repeatOne) {
+        player.repeatMode = if (repeatOne) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
 
     // Subtitle appearance follows the settings chosen in the sheet.
@@ -909,8 +1011,11 @@ private fun VideoPlayerScreen(
             factory = { playerView },
             modifier = Modifier
                 .fillMaxSize()
-                .rotate(rotation.toFloat())
-                .scale(zoom)
+                .graphicsLayer {
+                    scaleX = zoom * if (mirrorH) -1f else 1f
+                    scaleY = zoom * if (mirrorV) -1f else 1f
+                    rotationZ = rotation.toFloat()
+                }
         )
 
         // Night mode: amber wash over the picture, like a blue-light filter.
@@ -936,6 +1041,7 @@ private fun VideoPlayerScreen(
                                         delay(420)
                                         boosting = true
                                         player.setPlaybackSpeed(2f)
+                                        showFeedback("پخش سریع ۲×")
                                     }
                                     tryAwaitRelease()
                                     boostJob.cancel()
@@ -946,26 +1052,13 @@ private fun VideoPlayerScreen(
                                 },
                                 onTap = {
                                     controlsVisible = !controlsVisible
+                                    if (controlsVisible) touchControls()
                                 },
                                 onDoubleTap = { offset ->
                                     when {
-                                        offset.x < size.width / 3f -> {
-                                            player.seekTo(
-                                                (player.currentPosition - 10_000)
-                                                    .coerceAtLeast(0L)
-                                            )
-                                            feedbackText = "−۱۰ ثانیه"
-                                        }
-                                        offset.x > size.width * 2f / 3f -> {
-                                            player.seekTo(
-                                                (player.currentPosition + 10_000)
-                                                    .coerceAtMost(duration)
-                                            )
-                                            feedbackText = "+۱۰ ثانیه"
-                                        }
-                                        else -> {
-                                            if (player.isPlaying) player.pause() else player.play()
-                                        }
+                                        offset.x < size.width / 3f -> skipBy(-skipMs.toLong())
+                                        offset.x > size.width * 2f / 3f -> skipBy(skipMs.toLong())
+                                        else -> togglePlayPause()
                                     }
                                 }
                             )
@@ -980,7 +1073,7 @@ private fun VideoPlayerScreen(
                         var preview = 0L
                         detectDragGestures(
                             onDragStart = { offset ->
-                                gestureMode = 0
+                                gestureModeState.intValue = 0
                                 totalX = 0f
                                 totalY = 0f
                                 startPos = player.currentPosition
@@ -991,26 +1084,31 @@ private fun VideoPlayerScreen(
                                 startBrightness = activity.window.attributes.screenBrightness
                                 brightnessLevel = if (startBrightness < 0f) 0.6f else startBrightness
                                 preview = startPos
+                                dragPreviewState.value = startPos
+                                seekDeltaState.intValue = 0
                             },
                             onDrag = { change, dragAmount ->
                                 change.consume()
                                 totalX += dragAmount.x
                                 totalY += dragAmount.y
-                                if (gestureMode == 0) {
+                                if (gestureModeState.intValue == 0) {
                                     if (abs(totalX) > 24f || abs(totalY) > 24f) {
-                                        gestureMode = when {
+                                        gestureModeState.intValue = when {
                                             abs(totalX) > abs(totalY) -> 1
                                             startX < size.width / 2f -> 2
                                             else -> 3
                                         }
                                     }
                                 }
-                                when (gestureMode) {
+                                when (gestureModeState.intValue) {
                                     1 -> {
                                         val delta = (totalX / size.width * 90_000).toLong()
-                                        preview = (startPos + delta)
-                                            .coerceIn(0L, duration.coerceAtLeast(0L))
-                                        dragPreview = preview
+                                        preview = (startPos + delta).coerceIn(
+                                            0L,
+                                            durationState.longValue.coerceAtLeast(0L)
+                                        )
+                                        dragPreviewState.value = preview
+                                        seekDeltaState.intValue = (preview - startPos).toInt()
                                     }
                                     2 -> {
                                         val next = (brightnessLevel - totalY / size.height * 1.2f)
@@ -1019,7 +1117,7 @@ private fun VideoPlayerScreen(
                                         val lp = activity.window.attributes
                                         lp.screenBrightness = next
                                         activity.window.attributes = lp
-                                        feedbackText = "روشنایی ${(next * 100).roundToInt()}٪"
+                                        gesturePercentState.floatValue = next
                                     }
                                     3 -> {
                                         val next = (startVolume -
@@ -1028,290 +1126,333 @@ private fun VideoPlayerScreen(
                                         audioManager.setStreamVolume(
                                             AudioManager.STREAM_MUSIC, next, 0
                                         )
-                                        feedbackText = "صدا ${(next * 100) / maxVolume}٪"
+                                        gesturePercentState.floatValue =
+                                            next.toFloat() / maxVolume.coerceAtLeast(1)
                                     }
                                 }
                             },
                             onDragEnd = {
-                                if (gestureMode == 1) player.seekTo(preview)
-                                gestureMode = 0
-                                dragPreview = null
+                                if (gestureModeState.intValue == 1) player.seekTo(preview)
+                                gestureModeState.intValue = 0
+                                dragPreviewState.value = null
+                                seekDeltaState.intValue = 0
                             },
                             onDragCancel = {
-                                gestureMode = 0
-                                dragPreview = null
+                                gestureModeState.intValue = 0
+                                dragPreviewState.value = null
+                                seekDeltaState.intValue = 0
                             }
                         )
                     }
             )
 
-            dragPreview?.let { preview ->
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 90.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.Black.copy(alpha = 0.7f))
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = "${formatDuration(preview)} / ${formatDuration(duration)}",
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                }
-            }
+            GestureHud(
+                mode = gestureModeState,
+                percent = gesturePercentState,
+                previewMs = dragPreviewState,
+                deltaMs = seekDeltaState,
+                durationMs = durationState,
+                accent = accent
+            )
 
             if (buffering) {
                 CircularProgressIndicator(
                     color = Color.White,
+                    strokeWidth = 2.5.dp,
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .size(44.dp)
+                        .size(40.dp)
                 )
             }
 
+            // Soft scrim behind the controls, fades with them.
             AnimatedVisibility(
                 visible = controlsVisible && !locked,
-                enter = fadeIn(),
-                exit = fadeOut()
+                enter = fadeIn(tween(240)),
+                exit = fadeOut(tween(180))
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.Black.copy(alpha = 0.65f),
-                                        Color.Transparent,
-                                        Color.Transparent,
-                                        Color.Black.copy(alpha = 0.75f)
-                                    )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.62f),
+                                    Color.Transparent,
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.78f)
                                 )
                             )
-                    )
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = Icons.Filled.ArrowForward,
-                                contentDescription = "بازگشت",
-                                tint = Color.White
-                            )
-                        }
-                        Text(
-                            text = title,
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
                         )
-                        IconButton(onClick = { cycleOrientation() }) {
-                            Icon(
-                                imageVector = Icons.Filled.ScreenRotation,
-                                contentDescription = "چرخش صفحه",
-                                tint = Color.White
-                            )
-                        }
-                        IconButton(onClick = {
+                )
+            }
+
+            // Top bar: back, title, rotate, lock, PIP.
+            AnimatedVisibility(
+                visible = controlsVisible && !locked,
+                enter = fadeIn(tween(220)) + slideInVertically(tween(260)) { -it / 4 },
+                exit = fadeOut(tween(160)) + slideOutVertically(tween(200)) { -it / 4 },
+                modifier = Modifier.align(Alignment.TopCenter)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CompactIconButton(
+                        icon = Icons.Filled.ArrowForward,
+                        contentDescription = "بازگشت",
+                        onClick = onBack
+                    )
+                    Text(
+                        text = title,
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 4.dp)
+                    )
+                    CompactIconButton(
+                        icon = Icons.Filled.ScreenRotation,
+                        contentDescription = "چرخش صفحه",
+                        onClick = { cycleOrientation() }
+                    )
+                    CompactIconButton(
+                        icon = Icons.Filled.Lock,
+                        contentDescription = "قفل کودک",
+                        onClick = {
                             if (lock.hasPin) {
                                 locked = true
                                 controlsVisible = false
-                                feedbackText = "قفل کودک فعال شد"
+                                showFeedback("قفل کودک فعال شد")
                             } else {
-                                feedbackText = "اول در تنظیمات امنیت رمز بگذار"
+                                showFeedback("اول در تنظیمات امنیت رمز بگذار")
                             }
-                        }) {
-                            Icon(
-                                imageVector = Icons.Filled.Lock,
-                                contentDescription = "قفل کودک",
-                                tint = Color.White
-                            )
                         }
-                        IconButton(onClick = onTogglePip) {
+                    )
+                    CompactIconButton(
+                        icon = Icons.Filled.PictureInPictureAlt,
+                        contentDescription = "تصویر در تصویر",
+                        onClick = {
+                            touchControls()
+                            onTogglePip()
+                        }
+                    )
+                }
+            }
+
+            // Center: rewind, play/pause (or replay), forward.
+            AnimatedVisibility(
+                visible = controlsVisible && !locked,
+                enter = fadeIn(tween(180)) + scaleIn(tween(220), initialScale = 0.88f),
+                exit = fadeOut(tween(140)) + scaleOut(tween(160), targetScale = 0.9f),
+                modifier = Modifier.align(Alignment.Center)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(30.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .clickable { skipBy(-skipMs.toLong()) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.FastRewind,
+                            contentDescription = "عقب",
+                            tint = Color.White,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(66.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(listOf(accent, accentSecondary))
+                            )
+                            .clickable { togglePlayPause() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AnimatedContent(
+                            targetState = when {
+                                ended -> 2
+                                isPlaying -> 1
+                                else -> 0
+                            },
+                            transitionSpec = {
+                                (fadeIn(tween(140)) + scaleIn(tween(160), initialScale = 0.75f))
+                                    .togetherWith(
+                                        fadeOut(tween(110)) + scaleOut(tween(130), targetScale = 0.75f)
+                                    )
+                            },
+                            label = "playPause"
+                        ) { state ->
                             Icon(
-                                imageVector = Icons.Filled.PictureInPictureAlt,
-                                contentDescription = "تصویر در تصویر",
-                                tint = Color.White
+                                imageVector = when (state) {
+                                    1 -> Icons.Filled.Pause
+                                    2 -> Icons.Filled.Replay
+                                    else -> Icons.Filled.PlayArrow
+                                },
+                                contentDescription = when (state) {
+                                    1 -> "توقف"
+                                    2 -> "پخش دوباره"
+                                    else -> "پخش"
+                                },
+                                tint = Color.White,
+                                modifier = Modifier.size(34.dp)
                             )
                         }
                     }
-
-                    Row(
-                        modifier = Modifier.align(Alignment.Center),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(26.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .clickable { skipBy(skipMs.toLong()) },
+                        contentAlignment = Alignment.Center
                     ) {
-                        IconButton(
-                            onClick = {
-                                player.seekTo(
-                                    (player.currentPosition - 10_000).coerceAtLeast(0L)
-                                )
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.FastRewind,
-                                contentDescription = "۱۰ ثانیه عقب",
-                                tint = Color.White,
-                                modifier = Modifier.size(36.dp)
-                            )
+                        Icon(
+                            imageVector = Icons.Filled.FastForward,
+                            contentDescription = "جلو",
+                            tint = Color.White,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
+                }
+            }
+
+            // Bottom: one slim timeline row + one compact action row.
+            AnimatedVisibility(
+                visible = controlsVisible && !locked,
+                enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 3 },
+                exit = fadeOut(tween(160)) + slideOutVertically(tween(220)) { it / 3 },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 10.dp)
+                        .padding(bottom = 2.dp)
+                ) {
+                    PlayerTimeline(
+                        positionMs = positionState,
+                        bufferedMs = bufferedState,
+                        durationMs = durationState,
+                        accent = accent,
+                        accentSecondary = accentSecondary,
+                        onScrubChanged = { active ->
+                            scrubbing = active
+                            if (active) touchControls()
+                        },
+                        onSeek = { target ->
+                            player.seekTo(target)
+                            touchControls()
                         }
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CompactIconButton(
+                            icon = Icons.Filled.Subtitles,
+                            contentDescription = "زیرنویس",
+                            tint = if (!subtitleOff || activity.subtitleOn.value) accent else Color.White,
+                            onClick = { showTracks = true }
+                        )
                         Box(
                             modifier = Modifier
-                                .size(68.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.18f))
+                                .padding(start = 2.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = 0.10f))
                                 .clickable {
-                                    if (player.isPlaying) player.pause() else player.play()
-                                },
-                            contentAlignment = Alignment.Center
+                                    touchControls()
+                                    showSettings = true
+                                }
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
                         ) {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Filled.Pause
-                                else Icons.Filled.PlayArrow,
-                                contentDescription = if (isPlaying) "توقف" else "پخش",
-                                tint = Color.White,
-                                modifier = Modifier.size(36.dp)
+                            Text(
+                                text = formatSpeed(speed),
+                                color = if (speed != 1f) accent else Color.White,
+                                style = MaterialTheme.typography.labelMedium
                             )
                         }
-                        IconButton(
+                        CompactIconButton(
+                            icon = Icons.Filled.Repeat,
+                            contentDescription = "تکرار A-B",
+                            tint = if (abStart != null) accent else Color.White,
                             onClick = {
-                                player.seekTo(
-                                    (player.currentPosition + 10_000).coerceAtMost(duration)
-                                )
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.FastForward,
-                                contentDescription = "۱۰ ثانیه جلو",
-                                tint = Color.White,
-                                modifier = Modifier.size(36.dp)
-                            )
-                        }
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = formatDuration(seekPreview ?: position),
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                            CompositionLocalProvider(
-                                LocalLayoutDirection provides LayoutDirection.Ltr
-                            ) {
-                                Slider(
-                                    value = (seekPreview ?: position).toFloat()
-                                        .coerceIn(0f, duration.coerceAtLeast(1L).toFloat()),
-                                    onValueChange = { seekPreview = it.toLong() },
-                                    onValueChangeFinished = {
-                                        seekPreview?.let { player.seekTo(it) }
-                                        seekPreview = null
-                                    },
-                                    valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = Color.White,
-                                        activeTrackColor = Color(0xFFA78BFA),
-                                        inactiveTrackColor = Color.White.copy(alpha = 0.3f)
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(horizontal = 8.dp)
-                                )
-                            }
-                            Text(
-                                text = formatDuration(duration),
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(onClick = { showTracks = true }) {
-                                Icon(
-                                    imageVector = Icons.Filled.Subtitles,
-                                    contentDescription = "زیرنویس",
-                                    tint = if (!subtitleOff || activity.subtitleOn.value) {
-                                        Color(0xFFA78BFA)
-                                    } else Color.White
-                                )
-                            }
-                            IconButton(onClick = { showSettings = true }) {
-                                Icon(
-                                    imageVector = Icons.Filled.Settings,
-                                    contentDescription = "تنظیمات",
-                                    tint = Color.White
-                                )
-                            }
-                            IconButton(onClick = {
                                 val start = abStart
                                 when {
                                     start == null -> {
                                         abStart = player.currentPosition
                                         abEnd = null
-                                        feedbackText = "نقطه A ثبت شد"
+                                        showFeedback("نقطه A ثبت شد")
                                     }
                                     abEnd == null -> {
                                         val end = player.currentPosition
                                         if (end > start + 1_000L) {
                                             abEnd = end
-                                            feedbackText = "تکرار A-B فعال شد"
+                                            showFeedback("تکرار A-B فعال شد")
                                         } else {
                                             abStart = null
-                                            feedbackText = "بازه خیلی کوتاه بود"
+                                            showFeedback("بازه خیلی کوتاه بود")
                                         }
                                     }
                                     else -> {
                                         abStart = null
                                         abEnd = null
-                                        feedbackText = "تکرار A-B خاموش شد"
+                                        showFeedback("تکرار A-B خاموش شد")
                                     }
                                 }
-                            }) {
-                                Icon(
-                                    imageVector = Icons.Filled.Repeat,
-                                    contentDescription = "تکرار A-B",
-                                    tint = if (abStart != null) Color(0xFF2DD4BF) else Color.White
-                                )
+                                touchControls()
                             }
-                            if (activity.nightMode.value) {
-                                Icon(
-                                    imageVector = Icons.Filled.NightsStay,
-                                    contentDescription = "حالت شب",
-                                    tint = Color(0xFFFFB74D),
-                                    modifier = Modifier.padding(horizontal = 8.dp)
-                                )
-                            }
-                            Spacer(Modifier.weight(1f))
-                            Text(
-                                text = if (speed != 1f) "${speed}×" else "",
-                                color = Color(0xFFA78BFA),
-                                style = MaterialTheme.typography.labelMedium
+                        )
+                        if (repeatOne) {
+                            CompactIconButton(
+                                icon = Icons.Filled.RepeatOne,
+                                contentDescription = "تکرار ویدیو",
+                                tint = accent,
+                                onClick = {
+                                    repeatOne = false
+                                    showFeedback("تکرار ویدیو خاموش شد")
+                                    touchControls()
+                                }
                             )
-                            IconButton(onClick = { showSettings = true }) {
-                                Icon(
-                                    imageVector = Icons.Filled.Speed,
-                                    contentDescription = "سرعت",
-                                    tint = Color.White
-                                )
-                            }
                         }
+                        if (activity.nightMode.value) {
+                            Icon(
+                                imageVector = Icons.Filled.NightsStay,
+                                contentDescription = "حالت شب",
+                                tint = Color(0xFFFFB74D),
+                                modifier = Modifier
+                                    .padding(horizontal = 6.dp)
+                                    .size(18.dp)
+                            )
+                        }
+                        SleepBadge(
+                            remainingSeconds = sleepRemaining,
+                            atEnd = sleepAtEnd,
+                            accent = accent,
+                            modifier = Modifier.padding(start = 6.dp)
+                        )
+                        Spacer(Modifier.weight(1f))
+                        CompactIconButton(
+                            icon = Icons.Filled.MoreVert,
+                            contentDescription = "امکانات بیشتر",
+                            onClick = {
+                                showMore = true
+                                touchControls()
+                            }
+                        )
                     }
                 }
             }
@@ -1339,22 +1480,93 @@ private fun VideoPlayerScreen(
                 }
             }
 
-            feedbackText?.let { text ->
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.Black.copy(alpha = 0.72f))
-                        .padding(horizontal = 18.dp, vertical = 12.dp)
-                ) {
-                    Text(
-                        text = text,
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                }
-            }
+            FeedbackPill(
+                feedback = feedbackState,
+                modifier = Modifier.align(Alignment.Center)
+            )
         }
+    }
+
+    if (showMore) {
+        VideoPlayerMoreSheet(
+            accent = accent,
+            sleepMinutes = sleepMinutes,
+            sleepRemaining = sleepRemaining.intValue,
+            sleepAtEnd = sleepAtEnd.value,
+            onPickSleep = { minutes, atEnd ->
+                sleepAtEnd.value = atEnd
+                sleepMinutes = if (atEnd) 0 else minutes
+                sleepGeneration++
+                if (atEnd && repeatOne) {
+                    repeatOne = false
+                }
+                showFeedback(
+                    when {
+                        atEnd -> "تایمر خواب: پایان ویدیو"
+                        minutes > 0 -> "تایمر خواب: ${faDigits(minutes.toString())} دقیقه"
+                        else -> "تایمر خواب خاموش شد"
+                    }
+                )
+            },
+            repeatOne = repeatOne,
+            onRepeatOne = { value ->
+                repeatOne = value
+                showFeedback(if (value) "تکرار همین ویدیو" else "تکرار خاموش شد")
+            },
+            skipMs = skipMs,
+            onSkipMs = { value ->
+                skipMs = value
+                activity.setVideoSkip(value)
+                showFeedback("پرش زمانی: ${faDigits((value / 1000).toString())} ثانیه")
+            },
+            speed = speed,
+            onSpeed = { option ->
+                speed = option
+                player.setPlaybackSpeed(option)
+            },
+            mirrorH = mirrorH,
+            mirrorV = mirrorV,
+            onMirrorH = { value ->
+                mirrorH = value
+                showFeedback(if (value) "قرینهٔ افقی روشن شد" else "قرینهٔ افقی خاموش شد")
+            },
+            onMirrorV = { value ->
+                mirrorV = value
+                showFeedback(if (value) "قرینهٔ عمودی روشن شد" else "قرینهٔ عمودی خاموش شد")
+            },
+            onResetPicture = {
+                mirrorH = false
+                mirrorV = false
+                zoom = 1f
+                rotation = 0
+                showFeedback("تصویر بازنشانی شد")
+            },
+            onCapture = {
+                showMore = false
+                activity.captureFrame()
+            },
+            onInfo = {
+                showMore = false
+                showInfo = true
+            },
+            onPip = {
+                showMore = false
+                onTogglePip()
+            },
+            onEditor = {
+                showMore = false
+                activity.openEditor()
+            },
+            onOpenWith = {
+                showMore = false
+                activity.openWithAnotherPlayer()
+            },
+            onOpenSettings = {
+                showMore = false
+                showSettings = true
+            },
+            onDismiss = { showMore = false }
+        )
     }
 
     /* ---------------- sheets ---------------- */

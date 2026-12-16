@@ -448,6 +448,11 @@ class LibraryStore(context: Context) {
         get() = prefs.getInt(KEY_VIDEO_BOOST, 0)
         set(value) = prefs.edit().putInt(KEY_VIDEO_BOOST, value).apply()
 
+    /** Step used by the jump buttons and double-tap in the video player. */
+    var videoSkipMs: Int
+        get() = prefs.getInt(KEY_VIDEO_SKIP, 10_000).coerceIn(2_000, 60_000)
+        set(value) = prefs.edit().putInt(KEY_VIDEO_SKIP, value.coerceIn(2_000, 60_000)).apply()
+
     /** Remembered external subtitle for a video, so it reloads next time. */
     fun subtitleFor(videoId: Long): String? =
         prefs.getString("sub_$videoId", null)?.takeIf { it.isNotBlank() }
@@ -514,6 +519,7 @@ class LibraryStore(context: Context) {
         private const val KEY_BG_PLAY = "video_bg_play"
         private const val KEY_NIGHT_MODE = "video_night_mode"
         private const val KEY_VIDEO_BOOST = "video_boost_db"
+        private const val KEY_VIDEO_SKIP = "video_skip_ms"
         private const val KEY_AI_KEY = "ai_api_key"
         private const val KEY_AI_PROVIDER = "ai_provider"
         private const val KEY_AI_BASE = "ai_base_url"
