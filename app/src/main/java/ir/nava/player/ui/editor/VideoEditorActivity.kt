@@ -30,20 +30,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,13 +47,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.ContentCut
-import androidx.compose.material.icons.filled.Merge
+import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.SwitchVideo
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VolumeUp
@@ -100,6 +97,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -112,10 +110,14 @@ import ir.nava.player.data.LibraryStore
 import ir.nava.player.playback.NavaRenderersFactory
 import ir.nava.player.ui.theme.NavaTheme
 import ir.nava.player.util.formatDuration
+import ir.nava.player.video.AudioOnlyFormat
 import ir.nava.player.video.TextPosition
 import ir.nava.player.video.VideoEditConfig
 import ir.nava.player.video.VideoEditor
 import ir.nava.player.video.VideoFilter
+import ir.nava.player.video.VideoOutputFormat
+import ir.nava.player.video.VideoQuality
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -203,64 +205,90 @@ class VideoEditorActivity : ComponentActivity() {
 
         exportJob = lifecycleScope.launch {
             val stamp = System.currentTimeMillis()
-            val temp = File(cacheDir, "nava_edit_$stamp.mp4")
-            val result = VideoEditor.export(this@VideoEditorActivity, sourceUri, temp, config) { p ->
-                progress.value = p
+            val tempExtension = if (config.audioOnly) {
+                AudioOnlyFormat.M4A.extension
+            } else {
+                config.format.extension
             }
+            val temp = File(cacheDir, "nava_edit_$stamp.$tempExtension")
+            var convertedFile: File? = null
+            try {
+                val result = VideoEditor.export(this@VideoEditorActivity, sourceUri, temp, config) { p ->
+                    progress.value = p
+                }
 
-            if (result.isFailure) {
-                status.value = result.exceptionOrNull()?.message ?: "ویرایش انجام نشد"
+                if (result.isFailure) {
+                    status.value = result.exceptionOrNull()?.message ?: "ویرایش انجام نشد"
+                    return@launch
+                }
+
+                var finalFile = temp
+                var mime =
+                    if (config.audioOnly) config.audioFormat.mimeType else config.format.mimeType
+                var extension =
+                    if (config.audioOnly) config.audioFormat.extension else config.format.extension
+                var conversionFailed = false
+
+                if (config.audioOnly && config.audioFormat != AudioOnlyFormat.M4A) {
+                    val target =
+                        File(cacheDir, "nava_edit_$stamp.${config.audioFormat.extension}")
+                    convertedFile = target
+                    val converted = withContext(Dispatchers.IO) {
+                        AudioEditor.export(
+                            this@VideoEditorActivity,
+                            Uri.fromFile(temp),
+                            target,
+                            EditConfig(
+                                startMs = 0L,
+                                endMs = 24L * 60 * 60 * 1000,
+                                format = audioOutputFormat(config.audioFormat),
+                                bitrateKbps = if (config.audioBitrateKbps > 0) {
+                                    config.audioBitrateKbps
+                                } else {
+                                    192
+                                }
+                            )
+                        )
+                    }
+                    if (converted.isSuccess) {
+                        runCatching { temp.delete() }
+                        finalFile = target
+                    } else {
+                        runCatching { target.delete() }
+                        convertedFile = null
+                        mime = AudioOnlyFormat.M4A.mimeType
+                        extension = AudioOnlyFormat.M4A.extension
+                        conversionFailed = true
+                    }
+                }
+
+                val saved = withContext(Dispatchers.IO) {
+                    publish(finalFile, mime, extension, config.audioOnly)
+                }
+
+                if (saved != null) {
+                    doneIsAudio.value = config.audioOnly
+                    doneUri.value = saved
+                    status.value = when {
+                        conversionFailed ->
+                            "تبدیل به ${config.audioFormat.label} ممکن نشد؛ فایل M4A ذخیره شد."
+                        config.audioOnly -> "صدا در پوشهٔ Music/Nava ذخیره شد"
+                        else -> "ویدیو در پوشهٔ Movies/Nava ذخیره شد"
+                    }
+                    setResult(RESULT_OK)
+                } else {
+                    status.value = "فایل ساخته شد اما در گالری ثبت نشد."
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                status.value = error.message ?: "ویرایش انجام نشد"
+            } finally {
                 exporting.value = false
                 progress.value = 0f
                 window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                return@launch
-            }
-
-            var finalFile = temp
-            var mime = if (config.audioOnly) "audio/mp4" else "video/mp4"
-            var extension = if (config.audioOnly) "m4a" else "mp4"
-
-            if (config.audioOnly && config.audioMp3) {
-                val mp3 = File(cacheDir, "nava_edit_$stamp.mp3")
-                val converted = withContext(Dispatchers.IO) {
-                    AudioEditor.export(
-                        this@VideoEditorActivity,
-                        Uri.fromFile(temp),
-                        mp3,
-                        EditConfig(
-                            startMs = 0L,
-                            endMs = 24L * 60 * 60 * 1000,
-                            format = OutputFormat.MP3,
-                            bitrateKbps = 192
-                        )
-                    )
-                }
-                if (converted.isSuccess) {
-                    runCatching { temp.delete() }
-                    finalFile = mp3
-                    mime = "audio/mpeg"
-                    extension = "mp3"
-                }
-            }
-
-            val saved = withContext(Dispatchers.IO) {
-                publish(finalFile, mime, extension, config.audioOnly)
-            }
-            exporting.value = false
-            progress.value = 0f
-            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-
-            if (saved != null) {
-                doneIsAudio.value = config.audioOnly
-                doneUri.value = saved
-                status.value = if (config.audioOnly) {
-                    "صدا در پوشهٔ Music/Nava ذخیره شد"
-                } else {
-                    "ویدیو در پوشهٔ Movies/Nava ذخیره شد"
-                }
-                setResult(RESULT_OK)
-            } else {
-                status.value = "فایل ساخته شد اما در گالری ثبت نشد."
+                runCatching { temp.delete() }
+                convertedFile?.let { runCatching { it.delete() } }
             }
         }
     }
@@ -365,12 +393,14 @@ class VideoEditorActivity : ComponentActivity() {
 private enum class Tool(val label: String, val icon: ImageVector) {
     SPEED("سرعت", Icons.Filled.Speed),
     SIZE("اندازه", Icons.Filled.Movie),
+    FORMAT("فرمت", Icons.Filled.SwitchVideo),
+    QUALITY("کیفیت", Icons.Filled.HighQuality),
     ASPECT("نسبت", Icons.Filled.AspectRatio),
     ROTATE("چرخش", Icons.Filled.RotateRight),
     FILTER("فیلتر", Icons.Filled.Tune),
     CAPTION("متن", Icons.Filled.TextFields),
     AUDIO("صدا", Icons.Filled.VolumeUp),
-    APPEND("چسباندن", Icons.Filled.Merge)
+    APPEND("چسباندن", Icons.Filled.PlaylistAdd)
 }
 
 private val speedOptions = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
@@ -386,6 +416,12 @@ private val aspectOptions = listOf(
     9f / 16f to "9:16",
     1f to "1:1",
     4f / 3f to "4:3"
+)
+private val audioBitrateOptions = listOf(
+    0 to "خودکار",
+    128 to "۱۲۸",
+    192 to "۱۹۲",
+    256 to "۲۵۶"
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -406,8 +442,9 @@ private fun VideoEditorScreen(
     onDismissDone: () -> Unit
 ) {
     val context = LocalContext.current
+    val scrollState = rememberScrollState()
 
-    var duration by remember { mutableLongStateOf(if (durationHint > 0) durationHint else 1L) }
+    var duration by remember { mutableLongStateOf(if (durationHint > 0) durationHint else 0L) }
     var startFraction by remember { mutableFloatStateOf(0f) }
     var endFraction by remember { mutableFloatStateOf(1f) }
 
@@ -416,7 +453,11 @@ private fun VideoEditorScreen(
     var aspectRatio by remember { mutableStateOf<Float?>(null) }
     var rotation by remember { mutableFloatStateOf(0f) }
     var flip by remember { mutableStateOf(false) }
+    var flipVertical by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf(VideoFilter.NONE) }
+    var outputFormat by remember { mutableStateOf(VideoOutputFormat.MP4_H264) }
+    var quality by remember { mutableStateOf(VideoQuality.AUTO) }
+    var audioBitrate by remember { mutableIntStateOf(0) }
     var caption by remember { mutableStateOf("") }
     var captionPosition by remember { mutableStateOf(TextPosition.BOTTOM) }
     var captionScale by remember { mutableFloatStateOf(1.6f) }
@@ -424,7 +465,7 @@ private fun VideoEditorScreen(
     var mute by remember { mutableStateOf(false) }
     var volume by remember { mutableFloatStateOf(1f) }
     var audioOnly by remember { mutableStateOf(false) }
-    var audioMp3 by remember { mutableStateOf(false) }
+    var audioFormat by remember { mutableStateOf(AudioOnlyFormat.M4A) }
     var appendUri by remember { mutableStateOf<Uri?>(null) }
     var appendTitle by remember { mutableStateOf("") }
 
@@ -432,8 +473,18 @@ private fun VideoEditorScreen(
     var isPlaying by remember { mutableStateOf(false) }
     var position by remember { mutableLongStateOf(0L) }
 
-    val startMs = (duration * startFraction).toLong()
-    val endMs = (duration * endFraction).toLong().coerceAtLeast(startMs + 300L)
+    val total = duration.coerceAtLeast(0L)
+    val minLen = if (total > 0L) minOf(300L, total) else 0L
+    val startMs = if (total > 0L) {
+        (total * startFraction).toLong().coerceIn(0L, (total - minLen).coerceAtLeast(0L))
+    } else {
+        0L
+    }
+    val endMs = if (total > 0L) {
+        (total * endFraction).toLong().coerceIn(startMs + minLen, total)
+    } else {
+        0L
+    }
 
     val config = VideoEditConfig(
         startMs = startMs,
@@ -441,9 +492,13 @@ private fun VideoEditorScreen(
         speed = speed,
         rotationDegrees = rotation,
         flipHorizontal = flip,
+        flipVertical = flipVertical,
         aspectRatio = aspectRatio,
         targetHeight = targetHeight,
         filter = filter,
+        format = outputFormat,
+        quality = quality,
+        audioBitrateKbps = audioBitrate,
         mute = mute,
         volume = volume,
         caption = caption.ifBlank { null },
@@ -451,9 +506,54 @@ private fun VideoEditorScreen(
         captionScale = captionScale,
         captionColor = captionColor,
         audioOnly = audioOnly,
-        audioMp3 = audioMp3,
+        audioFormat = audioFormat,
         appendUri = appendUri
     )
+
+    val hasEdits = startFraction > 0.001f || endFraction < 0.999f || speed != 1f ||
+        targetHeight != null || aspectRatio != null || rotation != 0f || flip || flipVertical ||
+        filter != VideoFilter.NONE || outputFormat != VideoOutputFormat.MP4_H264 ||
+        quality != VideoQuality.AUTO || audioBitrate != 0 || caption.isNotBlank() || mute ||
+        volume != 1f || audioOnly || appendUri != null
+
+    fun resetAll() {
+        startFraction = 0f
+        endFraction = 1f
+        speed = 1f
+        targetHeight = null
+        aspectRatio = null
+        rotation = 0f
+        flip = false
+        flipVertical = false
+        filter = VideoFilter.NONE
+        outputFormat = VideoOutputFormat.MP4_H264
+        quality = VideoQuality.AUTO
+        audioBitrate = 0
+        caption = ""
+        captionPosition = TextPosition.BOTTOM
+        captionScale = 1.6f
+        captionColor = AndroidColor.WHITE
+        mute = false
+        volume = 1f
+        audioOnly = false
+        audioFormat = AudioOnlyFormat.M4A
+        appendUri = null
+        appendTitle = ""
+        runCatching { player.seekTo(0L) }
+    }
+
+    fun isToolChanged(tool: Tool): Boolean = when (tool) {
+        Tool.SPEED -> speed != 1f
+        Tool.SIZE -> targetHeight != null
+        Tool.FORMAT -> outputFormat != VideoOutputFormat.MP4_H264
+        Tool.QUALITY -> quality != VideoQuality.AUTO
+        Tool.ASPECT -> aspectRatio != null
+        Tool.ROTATE -> rotation != 0f || flip || flipVertical
+        Tool.FILTER -> filter != VideoFilter.NONE
+        Tool.CAPTION -> caption.isNotBlank()
+        Tool.AUDIO -> mute || volume != 1f || audioOnly || audioBitrate != 0
+        Tool.APPEND -> appendUri != null
+    }
 
     val appendPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -480,506 +580,599 @@ private fun VideoEditorScreen(
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY && player.duration > 0) {
-                    duration = player.duration
+                val known = player.duration
+                if (playbackState == Player.STATE_READY && known > 0L && known != C.TIME_UNSET) {
+                    duration = known
                 }
             }
         }
         player.addListener(listener)
+        // The player was prepared before this screen attached, so STATE_READY
+        // may already have passed; read the duration once right away.
+        val known = player.duration
+        if (player.playbackState == Player.STATE_READY && known > 0L && known != C.TIME_UNSET) {
+            duration = known
+        }
         onDispose { player.removeListener(listener) }
     }
 
-    // Keep the preview inside the trimmed range and refresh the clock.
+    // Keep the preview inside the trimmed range, refresh the clock and pick
+    // up the real duration as soon as the player knows it.
     LaunchedEffect(player, isPlaying, startMs, endMs) {
         while (true) {
-            if (player.isPlaying) {
-                if (player.currentPosition >= endMs) player.seekTo(startMs)
+            val known = player.duration
+            if (known > 0L && known != C.TIME_UNSET && known != duration) {
+                duration = known
+            }
+            if (player.isPlaying && endMs > startMs && player.currentPosition >= endMs) {
+                player.seekTo(startMs)
             }
             position = player.currentPosition
-            delay(150)
+            delay(120)
         }
     }
 
     // Live preview of rotation, colour and caption while the user tweaks them.
-    LaunchedEffect(rotation, flip, filter, caption, captionPosition, captionScale, captionColor) {
+    LaunchedEffect(rotation, flip, flipVertical, filter, caption, captionPosition, captionScale, captionColor) {
         runCatching {
             player.setVideoEffects(VideoEditor.previewEffects(config))
         }
     }
 
+    // Bring a freshly opened tool panel into view.
+    LaunchedEffect(activeTool) {
+        if (activeTool != null) {
+            delay(260)
+            runCatching { scrollState.animateScrollTo(scrollState.maxValue) }
+        }
+    }
+
+    val clipPosition = (position - startMs).coerceIn(0L, (endMs - startMs).coerceAtLeast(0L))
+    val clipLength = (endMs - startMs).coerceAtLeast(0L)
+
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
 
-            /* ---- top bar ---- */
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBack, enabled = !exporting) {
-                    Icon(
-                        imageVector = Icons.Filled.ArrowBack,
-                        contentDescription = "بازگشت",
-                        tint = MaterialTheme.colorScheme.onBackground
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "ویرایش ویدیو",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            /* ---- preview ---- */
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .height(210.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color.Black)
-            ) {
-                AndroidView(
-                    factory = { ctx ->
-                        PlayerView(ctx).apply {
-                            useController = false
-                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                            setShutterBackgroundColor(AndroidColor.BLACK)
-                            this.player = player
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.45f))
-                        .clickable {
-                            if (player.isPlaying) {
-                                player.pause()
-                            } else {
-                                if (player.currentPosition !in startMs..endMs) {
-                                    player.seekTo(startMs)
-                                }
-                                player.play()
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (isPlaying) "توقف" else "پخش",
-                        tint = Color.White,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
-
-                Text(
-                    text = "${formatDuration(position)} / ${formatDuration(endMs - startMs)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(10.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color.Black.copy(alpha = 0.5f))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                )
-            }
-
-            /* ---- trim ---- */
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Filled.ContentCut,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "برش",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = "${formatDuration(startMs)} تا ${formatDuration(endMs)} · " +
-                            formatDuration(endMs - startMs),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                RangeSlider(
-                    value = startFraction..endFraction,
-                    onValueChange = { range ->
-                        startFraction = range.start.coerceIn(0f, range.endInclusive)
-                        endFraction = range.endInclusive.coerceIn(startFraction, 1f)
-                        if (!player.isPlaying) {
-                            player.seekTo((duration * startFraction).toLong())
-                        }
-                    },
-                    valueRange = 0f..1f
-                )
-            }
-
-            /* ---- tools ---- */
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(Tool.entries) { tool ->
-                    val selected = activeTool == tool
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .width(64.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                if (selected) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceContainerHigh
-                            )
-                            .clickable {
-                                activeTool = if (selected) null else tool
-                            }
-                            .padding(vertical = 8.dp)
-                    ) {
-                        Icon(
-                            imageVector = tool.icon,
-                            contentDescription = null,
-                            tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                            else MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = tool.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-
-            /* ---- tool panel ---- */
-            AnimatedVisibility(
-                visible = activeTool != null,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                Column(
+                /* ---- top bar ---- */
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 300.dp)
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .padding(14.dp)
-                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    when (activeTool) {
-                        Tool.SPEED -> {
-                            PanelTitle("سرعت پخش")
-                            ChipRow(
-                                options = speedOptions.map { it to "${it}×" },
-                                selected = speed,
-                                onSelect = { speed = it }
+                    IconButton(onClick = onBack, enabled = !exporting) {
+                        Icon(
+                            imageVector = Icons.Filled.ArrowBack,
+                            contentDescription = "بازگشت",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "ویرایش ویدیو",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            resetAll()
+                            activeTool = null
+                        },
+                        enabled = !exporting && hasEdits
+                    ) {
+                        Text("بازنشانی")
+                    }
+                }
+
+                /* ---- scrollable body ---- */
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(scrollState)
+                        .padding(horizontal = 12.dp)
+                ) {
+                    Spacer(Modifier.height(4.dp))
+
+                    /* ---- preview ---- */
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(205.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color.Black)
+                    ) {
+                        AndroidView(
+                            factory = { ctx ->
+                                PlayerView(ctx).apply {
+                                    useController = false
+                                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                    setShutterBackgroundColor(AndroidColor.BLACK)
+                                    this.player = player
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.45f))
+                                .clickable {
+                                    if (player.isPlaying) {
+                                        player.pause()
+                                    } else {
+                                        if (endMs > startMs &&
+                                            player.currentPosition !in (startMs until endMs)
+                                        ) {
+                                            player.seekTo(startMs)
+                                        }
+                                        player.play()
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Filled.Pause
+                                else Icons.Filled.PlayArrow,
+                                contentDescription = if (isPlaying) "توقف" else "پخش",
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp)
                             )
-                            Hint("سرعت صدا و تصویر با هم تغییر می‌کند تا هماهنگ بمانند.")
                         }
 
-                        Tool.SIZE -> {
-                            PanelTitle("اندازهٔ خروجی")
-                            ChipRow(
-                                options = sizeOptions,
-                                selected = targetHeight,
-                                onSelect = { targetHeight = it }
-                            )
-                            Hint("«اصلی» یعنی همان کیفیت فایل ورودی.")
-                        }
+                        Text(
+                            text = "${formatDuration(clipPosition)} / ${formatDuration(clipLength)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(10.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color.Black.copy(alpha = 0.5f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
 
-                        Tool.ASPECT -> {
-                            PanelTitle("نسبت تصویر")
-                            ChipRow(
-                                options = aspectOptions,
-                                selected = aspectRatio,
-                                onSelect = { aspectRatio = it }
+                    /* ---- trim ---- */
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.ContentCut,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
                             )
-                            Hint("برای استوری و ریلز، ۹:۱۶ انتخاب کن. تصویر برش می‌خورد، کشیده نمی‌شود.")
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "برش",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "مدت: ${formatDuration(clipLength)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-
-                        Tool.ROTATE -> {
-                            PanelTitle("چرخش")
-                            ChipRow(
-                                options = listOf(0f to "۰°", 90f to "۹۰°", 180f to "۱۸۰°", 270f to "۲۷۰°"),
-                                selected = rotation,
-                                onSelect = { rotation = it }
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { flip = !flip }
-                                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.SwapHoriz,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
+                        // A timeline always runs left to right, like a ruler.
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Column {
+                                RangeSlider(
+                                    value = startFraction..endFraction,
+                                    onValueChange = { range ->
+                                        startFraction = range.start.coerceIn(0f, 1f)
+                                        endFraction = range.endInclusive
+                                            .coerceIn(startFraction, 1f)
+                                        if (!player.isPlaying && total > 0L) {
+                                            val target = (total * startFraction).toLong()
+                                                .coerceIn(0L, (total - minLen).coerceAtLeast(0L))
+                                            player.seekTo(target)
+                                        }
+                                    },
+                                    valueRange = 0f..1f
                                 )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = "آینه‌ای کردن افقی",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Switch(checked = flip, onCheckedChange = { flip = it })
-                            }
-                        }
-
-                        Tool.FILTER -> {
-                            PanelTitle("فیلتر رنگ")
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                VideoFilter.entries.forEach { item ->
-                                    FilterChip(
-                                        selected = filter == item,
-                                        onClick = { filter = item },
-                                        label = { Text(item.label) }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "شروع ${formatDuration(startMs)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "پایان ${formatDuration(endMs)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
                         }
+                    }
 
-                        Tool.CAPTION -> {
-                            PanelTitle("نوشته روی ویدیو")
-                            OutlinedTextField(
-                                value = caption,
-                                onValueChange = { caption = it.take(120) },
-                                placeholder = { Text("مثلاً: نوا پلیر") },
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            PanelSubtitle("جای متن")
-                            ChipRow(
-                                options = TextPosition.entries.map { it to it.label },
-                                selected = captionPosition,
-                                onSelect = { captionPosition = it }
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            PanelSubtitle("اندازه: ${(captionScale * 10).toInt()}")
-                            Slider(
-                                value = captionScale,
-                                onValueChange = { captionScale = it },
-                                valueRange = 0.6f..4f
-                            )
-                            PanelSubtitle("رنگ")
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                VideoEditor.captionColors.forEach { (label, color) ->
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(30.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(color))
-                                                .border(
-                                                    width = if (captionColor == color) 3.dp else 1.dp,
-                                                    color = if (captionColor == color) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.outline
-                                                    },
-                                                    shape = CircleShape
+                    /* ---- tools (all visible, no sideways clipping) ---- */
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Tool.entries.toList().chunked(4).forEach { rowTools ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowTools.forEach { tool ->
+                                    ToolCard(
+                                        tool = tool,
+                                        selected = activeTool == tool,
+                                        changed = isToolChanged(tool),
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            activeTool = if (activeTool == tool) null else tool
+                                        }
+                                    )
+                                }
+                                repeat(4 - rowTools.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    /* ---- tool panel ---- */
+                    AnimatedVisibility(
+                        visible = activeTool != null,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(14.dp)
+                        ) {
+                            when (activeTool) {
+                                Tool.SPEED -> {
+                                    PanelTitle("سرعت پخش")
+                                    ChipRow(
+                                        options = speedOptions.map { it to "${it}×" },
+                                        selected = speed,
+                                        onSelect = { speed = it }
+                                    )
+                                    Hint("سرعت صدا و تصویر با هم تغییر می‌کند تا هماهنگ بمانند.")
+                                }
+
+                                Tool.SIZE -> {
+                                    PanelTitle("اندازهٔ خروجی")
+                                    ChipRow(
+                                        options = sizeOptions,
+                                        selected = targetHeight,
+                                        onSelect = { targetHeight = it }
+                                    )
+                                    Hint("«اصلی» یعنی همان کیفیت فایل ورودی.")
+                                }
+
+                                Tool.FORMAT -> {
+                                    PanelTitle("فرمت خروجی")
+                                    if (audioOnly) {
+                                        Hint("چون «فقط صدا» روشن است، فرمت فایل صوتی در بخش «صدا» انتخاب می‌شود.")
+                                    } else {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            VideoOutputFormat.entries.forEach { item ->
+                                                FilterChip(
+                                                    selected = outputFormat == item,
+                                                    onClick = { outputFormat = item },
+                                                    label = { Text(item.label) }
                                                 )
-                                                .clickable { captionColor = color }
+                                            }
+                                        }
+                                        Hint(outputFormat.hint)
+                                    }
+                                }
+
+                                Tool.QUALITY -> {
+                                    PanelTitle("کیفیت ویدیو")
+                                    ChipRow(
+                                        options = VideoQuality.entries.map { it to it.label },
+                                        selected = quality,
+                                        onSelect = { quality = it }
+                                    )
+                                    Hint(quality.hint)
+                                    Hint("اندازهٔ تصویر را از «اندازه» و نسبت را از «نسبت» تنظیم کن.")
+                                }
+
+                                Tool.ASPECT -> {
+                                    PanelTitle("نسبت تصویر")
+                                    ChipRow(
+                                        options = aspectOptions,
+                                        selected = aspectRatio,
+                                        onSelect = { aspectRatio = it }
+                                    )
+                                    Hint("برای استوری و ریلز، ۹:۱۶ انتخاب کن. تصویر برش می‌خورد، کشیده نمی‌شود.")
+                                }
+
+                                Tool.ROTATE -> {
+                                    PanelTitle("چرخش و آینه")
+                                    ChipRow(
+                                        options = listOf(
+                                            0f to "۰°",
+                                            90f to "۹۰°",
+                                            180f to "۱۸۰°",
+                                            270f to "۲۷۰°"
+                                        ),
+                                        selected = rotation,
+                                        onSelect = { rotation = it }
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    SwitchRow(
+                                        label = "آینه‌ای کردن افقی",
+                                        checked = flip,
+                                        icon = Icons.Filled.SwapHoriz,
+                                        onCheckedChange = { flip = it }
+                                    )
+                                    SwitchRow(
+                                        label = "آینه‌ای کردن عمودی",
+                                        checked = flipVertical,
+                                        icon = Icons.Filled.SwapHoriz,
+                                        onCheckedChange = { flipVertical = it }
+                                    )
+                                }
+
+                                Tool.FILTER -> {
+                                    PanelTitle("فیلتر رنگ")
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        VideoFilter.entries.forEach { item ->
+                                            FilterChip(
+                                                selected = filter == item,
+                                                onClick = { filter = item },
+                                                label = { Text(item.label) }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Tool.CAPTION -> {
+                                    PanelTitle("نوشته روی ویدیو")
+                                    OutlinedTextField(
+                                        value = caption,
+                                        onValueChange = { caption = it.take(120) },
+                                        placeholder = { Text("مثلاً: نوا پلیر") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    PanelSubtitle("جای متن")
+                                    ChipRow(
+                                        options = TextPosition.entries.map { it to it.label },
+                                        selected = captionPosition,
+                                        onSelect = { captionPosition = it }
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    PanelSubtitle("اندازه: ${(captionScale * 10).toInt()}")
+                                    Slider(
+                                        value = captionScale,
+                                        onValueChange = { captionScale = it },
+                                        valueRange = 0.6f..4f
+                                    )
+                                    PanelSubtitle("رنگ")
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        VideoEditor.captionColors.forEach { (label, color) ->
+                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(30.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(color))
+                                                        .border(
+                                                            width = if (captionColor == color) 3.dp else 1.dp,
+                                                            color = if (captionColor == color) {
+                                                                MaterialTheme.colorScheme.primary
+                                                            } else {
+                                                                MaterialTheme.colorScheme.outline
+                                                            },
+                                                            shape = CircleShape
+                                                        )
+                                                        .clickable { captionColor = color }
+                                                )
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Tool.AUDIO -> {
+                                    PanelTitle("صدا")
+                                    SwitchRow(
+                                        label = "حذف صدای ویدیو",
+                                        checked = mute,
+                                        onCheckedChange = { mute = it }
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    PanelSubtitle("بلندی صدا: ${(volume * 100).toInt()}٪")
+                                    Slider(
+                                        value = volume,
+                                        onValueChange = { volume = it },
+                                        valueRange = 0f..2f,
+                                        enabled = !mute
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    PanelSubtitle("کیفیت صدا (کیلوبیت بر ثانیه)")
+                                    ChipRow(
+                                        options = audioBitrateOptions,
+                                        selected = audioBitrate,
+                                        onSelect = { audioBitrate = it }
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    SwitchRow(
+                                        label = "فقط صدا را استخراج کن",
+                                        checked = audioOnly,
+                                        onCheckedChange = { audioOnly = it }
+                                    )
+                                    if (audioOnly) {
+                                        Spacer(Modifier.height(4.dp))
+                                        PanelSubtitle("فرمت فایل صوتی")
+                                        ChipRow(
+                                            options = AudioOnlyFormat.entries.map { it to it.label },
+                                            selected = audioFormat,
+                                            onSelect = { audioFormat = it }
                                         )
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        Hint(
+                                            when (audioFormat) {
+                                                AudioOnlyFormat.M4A ->
+                                                    "فایل M4A با کدک AAC؛ مناسب همهٔ گوشی‌ها."
+                                                AudioOnlyFormat.MP3 ->
+                                                    "فایل MP3؛ سازگار با همهٔ پخش‌کننده‌ها."
+                                                AudioOnlyFormat.WAV ->
+                                                    "صدای بدون افت کیفیت؛ حجم فایل بیشتر است."
+                                            }
                                         )
                                     }
                                 }
-                            }
-                        }
 
-                        Tool.AUDIO -> {
-                            PanelTitle("صدا")
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "قطع کردن صدای ویدیو",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Switch(checked = mute, onCheckedChange = { mute = it })
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            PanelSubtitle("بلندی صدا: ${(volume * 100).toInt()}٪")
-                            Slider(
-                                value = volume,
-                                onValueChange = { volume = it },
-                                valueRange = 0f..2f,
-                                enabled = !mute
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "فقط صدا را استخراج کن",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Switch(
-                                    checked = audioOnly,
-                                    onCheckedChange = { audioOnly = it }
-                                )
-                            }
-                            if (audioOnly) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Tool.APPEND -> {
+                                    PanelTitle("چسباندن ویدیوی دوم")
                                     Text(
-                                        text = "خروجی MP3",
+                                        text = if (appendUri == null) {
+                                            "ویدیوی دیگری انتخاب کن تا بعد از این ویدیو پخش شود."
+                                        } else {
+                                            "بعد از این ویدیو: $appendTitle"
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.weight(1f)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    Switch(
-                                        checked = audioMp3,
-                                        onCheckedChange = { audioMp3 = it }
-                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(onClick = { appendPicker.launch(arrayOf("video/*")) }) {
+                                            Text(if (appendUri == null) "انتخاب ویدیو" else "تغییر")
+                                        }
+                                        if (appendUri != null) {
+                                            TextButton(onClick = {
+                                                appendUri = null
+                                                appendTitle = ""
+                                            }) { Text("حذف") }
+                                        }
+                                    }
                                 }
+
+                                null -> Unit
                             }
                         }
-
-                        Tool.APPEND -> {
-                            PanelTitle("چسباندن ویدیوی دوم")
-                            Text(
-                                text = if (appendUri == null) {
-                                    "ویدیوی دیگری انتخاب کن تا بعد از این ویدیو پخش شود."
-                                } else {
-                                    "بعد از این ویدیو: $appendTitle"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { appendPicker.launch(arrayOf("video/*")) }) {
-                                    Text(if (appendUri == null) "انتخاب ویدیو" else "تغییر")
-                                }
-                                if (appendUri != null) {
-                                    TextButton(onClick = {
-                                        appendUri = null
-                                        appendTitle = ""
-                                    }) { Text("حذف") }
-                                }
-                            }
-                        }
-
-                        null -> Unit
                     }
+
+                    Spacer(Modifier.height(8.dp))
                 }
-            }
 
-            Spacer(Modifier.weight(1f))
-
-            if (status != null && !exporting) {
-                Text(
-                    text = status,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp)
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-            ) {
-                Button(
-                    onClick = { onExport(config) },
-                    enabled = !exporting,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                ) {
-                    Text(
-                        text = if (audioOnly) "ساخت فایل صوتی" else "ذخیرهٔ ویدیوی ویرایش‌شده",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "خروجی در پوشهٔ ${if (audioOnly) "Music" else "Movies"}/Nava ذخیره می‌شود و فایل اصلی دست‌نخورده می‌ماند.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        /* ---- export overlay ---- */
-        if (exporting) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.72f)),
-                contentAlignment = Alignment.Center
-            ) {
+                /* ---- bottom bar ---- */
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 40.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 4.dp, bottom = 8.dp)
                 ) {
-                    CircularProgressIndicator(progress = { progress })
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        text = "در حال ساخت ویدیو… ${(progress * 100).toInt()}٪",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    if (status != null && !exporting) {
+                        Text(
+                            text = status,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                    }
+                    Button(
+                        onClick = { onExport(config) },
+                        enabled = !exporting,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                    ) {
+                        Text(
+                            text = if (audioOnly) {
+                                "ساخت فایل صوتی (${audioFormat.label})"
+                            } else {
+                                "ذخیرهٔ ویدیوی ویرایش‌شده"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "گوشی را روشن نگه دار؛ ساخت ویدیو ممکن است چند دقیقه طول بکشد.",
+                        text = if (audioOnly) {
+                            "خروجی ${audioFormat.label} در پوشهٔ Music/Nava ذخیره می‌شود و فایل اصلی دست‌نخورده می‌ماند."
+                        } else {
+                            "خروجی ${outputFormat.label} در پوشهٔ Movies/Nava ذخیره می‌شود و ویدیوی اصلی تغییر نمی‌کند."
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(Modifier.height(10.dp))
-                    TextButton(onClick = onCancelExport) { Text("لغو") }
+                }
+            }
+
+            /* ---- export overlay ---- */
+            if (exporting) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .safeDrawingPadding(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 40.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        CircularProgressIndicator(progress = { progress })
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            text = if (audioOnly) {
+                                "در حال ساخت فایل صوتی… ${(progress * 100).toInt()}٪"
+                            } else {
+                                "در حال ساخت ویدیو… ${(progress * 100).toInt()}٪"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "گوشی را روشن نگه دار؛ ساخت ویدیو ممکن است چند دقیقه طول بکشد.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        TextButton(onClick = onCancelExport) { Text("لغو") }
+                    }
                 }
             }
         }
@@ -1017,6 +1210,95 @@ private fun VideoEditorScreen(
 }
 
 /* ======================== small pieces ======================== */
+
+@Composable
+private fun ToolCard(
+    tool: Tool,
+    selected: Boolean,
+    changed: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(14.dp)
+    val background = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier
+            .height(56.dp)
+            .clip(shape)
+            .background(background)
+            .border(
+                width = if (changed && !selected) 1.dp else 0.dp,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 2.dp, vertical = 6.dp)
+    ) {
+        Icon(
+            imageVector = tool.icon,
+            contentDescription = null,
+            tint = if (selected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.primary
+            },
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = tool.label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    icon: ImageVector? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 6.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
 
 @Composable
 private fun PanelTitle(text: String) {
@@ -1068,6 +1350,12 @@ private fun <T> ChipRow(
             )
         }
     }
+}
+
+private fun audioOutputFormat(format: AudioOnlyFormat): OutputFormat = when (format) {
+    AudioOnlyFormat.M4A -> OutputFormat.M4A
+    AudioOnlyFormat.MP3 -> OutputFormat.MP3
+    AudioOnlyFormat.WAV -> OutputFormat.WAV
 }
 
 private fun queryName(context: Context, uri: Uri): String {

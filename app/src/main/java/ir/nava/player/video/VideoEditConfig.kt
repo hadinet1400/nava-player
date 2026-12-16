@@ -1,6 +1,7 @@
 package ir.nava.player.video
 
 import android.graphics.Color
+import androidx.media3.common.MimeTypes
 
 /** Colour presets offered in the video editor. */
 enum class VideoFilter(val label: String) {
@@ -10,7 +11,9 @@ enum class VideoFilter(val label: String) {
     COOL("سرد"),
     MONO("سیاه و سفید"),
     CONTRAST("کنتراست بالا"),
-    SOFT("نرم و کم‌کنتراست");
+    SOFT("نرم و کم‌کنتراست"),
+    SEPIA("سپیا"),
+    FADED("رنگ‌پریده");
 
     companion object {
         fun fromId(id: Int): VideoFilter = entries.getOrElse(id) { NONE }
@@ -37,6 +40,79 @@ enum class TextPosition(val label: String) {
 }
 
 /**
+ * Output container/codec for the edited video. Every option is a real file
+ * the phone can write itself; H.264/H.265 files are MP4 and the last one is
+ * 3GP for very small files.
+ */
+enum class VideoOutputFormat(
+    val label: String,
+    val extension: String,
+    val mimeType: String,
+    val videoMimeType: String,
+    val hint: String
+) {
+    MP4_H264(
+        label = "MP4 · H.264",
+        extension = "mp4",
+        mimeType = "video/mp4",
+        videoMimeType = MimeTypes.VIDEO_H264,
+        hint = "رایج‌ترین فرمت است و روی همهٔ گوشی‌ها و برنامه‌ها باز می‌شود."
+    ),
+    MP4_HEVC(
+        label = "MP4 · H.265",
+        extension = "mp4",
+        mimeType = "video/mp4",
+        videoMimeType = MimeTypes.VIDEO_H265,
+        hint = "حجم فایل کم‌تر می‌شود؛ اگر گوشی رمزگذار H.265 نداشته باشد خودکار H.264 استفاده می‌شود."
+    ),
+    THREE_GP(
+        label = "3GP · H.264",
+        extension = "3gp",
+        mimeType = "video/3gpp",
+        videoMimeType = MimeTypes.VIDEO_H264,
+        hint = "فایل سبک‌تر برای ارسال و گوشی‌های قدیمی‌تر."
+    );
+
+    companion object {
+        fun fromId(id: String?): VideoOutputFormat =
+            entries.firstOrNull { it.name == id } ?: MP4_H264
+    }
+}
+
+/** Video encoding quality (bitrate); AUTO lets the phone choose. */
+enum class VideoQuality(val label: String, val bitrate: Int) {
+    AUTO("خودکار", 0),
+    LOW("کم", 1_500_000),
+    MEDIUM("متوسط", 4_000_000),
+    HIGH("زیاد", 8_000_000);
+
+    val hint: String
+        get() = when (this) {
+            AUTO -> "گوشی بهترین کیفیت مناسب اندازهٔ خروجی را انتخاب می‌کند."
+            LOW -> "حجم کم‌تر؛ مناسب ارسال و ذخیرهٔ فضا (حدود ۱٫۵ مگابیت بر ثانیه)."
+            MEDIUM -> "تعادل کیفیت و حجم (حدود ۴ مگابیت بر ثانیه)."
+            HIGH -> "بهترین کیفیت تصویر (حدود ۸ مگابیت بر ثانیه)."
+        }
+}
+
+/** File format when only the soundtrack is exported. */
+enum class AudioOnlyFormat(
+    val label: String,
+    val extension: String,
+    val mimeType: String,
+    val lossless: Boolean = false
+) {
+    M4A("M4A", "m4a", "audio/mp4"),
+    MP3("MP3", "mp3", "audio/mpeg"),
+    WAV("WAV", "wav", "audio/wav", lossless = true);
+
+    companion object {
+        fun fromId(id: String?): AudioOnlyFormat =
+            entries.firstOrNull { it.name == id } ?: M4A
+    }
+}
+
+/**
  * Everything the user picked in the video editor. A default instance means
  * "keep the file as it is".
  */
@@ -46,11 +122,18 @@ data class VideoEditConfig(
     val speed: Float = 1f,
     val rotationDegrees: Float = 0f,
     val flipHorizontal: Boolean = false,
+    val flipVertical: Boolean = false,
     /** Output aspect ratio (width / height), or null to keep the source one. */
     val aspectRatio: Float? = null,
     /** Output height in pixels, or null to keep the source resolution. */
     val targetHeight: Int? = null,
     val filter: VideoFilter = VideoFilter.NONE,
+    /** Output file format and video codec. */
+    val format: VideoOutputFormat = VideoOutputFormat.MP4_H264,
+    /** Video bitrate preset. */
+    val quality: VideoQuality = VideoQuality.AUTO,
+    /** Audio track bitrate in kbps, or 0 to let the phone choose. */
+    val audioBitrateKbps: Int = 0,
     val mute: Boolean = false,
     val volume: Float = 1f,
     val caption: String? = null,
@@ -59,8 +142,8 @@ data class VideoEditConfig(
     val captionColor: Int = Color.WHITE,
     /** Keep only the soundtrack and throw the picture away. */
     val audioOnly: Boolean = false,
-    /** When [audioOnly], encode the result as MP3 instead of M4A. */
-    val audioMp3: Boolean = false,
+    /** File format used when [audioOnly] is on. */
+    val audioFormat: AudioOnlyFormat = AudioOnlyFormat.M4A,
     /** A second clip appended to the end of the first one. */
     val appendUri: android.net.Uri? = null
 ) {
@@ -68,7 +151,9 @@ data class VideoEditConfig(
 
     /** True when nothing would change, so exporting is pointless. */
     val isUntouched: Boolean
-        get() = speed == 1f && rotationDegrees == 0f && !flipHorizontal &&
+        get() = speed == 1f && rotationDegrees == 0f && !flipHorizontal && !flipVertical &&
             aspectRatio == null && targetHeight == null && filter == VideoFilter.NONE &&
-            !mute && volume == 1f && caption.isNullOrBlank() && !audioOnly && appendUri == null
+            format == VideoOutputFormat.MP4_H264 && quality == VideoQuality.AUTO &&
+            audioBitrateKbps == 0 && !mute && volume == 1f && caption.isNullOrBlank() &&
+            !audioOnly && appendUri == null
 }

@@ -25,8 +25,8 @@ android {
         applicationId = "ir.nava.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 28
-        versionName = "2.8.0"
+        versionCode = 29
+        versionName = "2.9.0"
         vectorDrawables { useSupportLibrary = true }
     }
 
@@ -125,6 +125,8 @@ dependencies {
     // Video editor: trim, crop, rotate, filters, captions, speed and export,
     // all on the phone with the same Media3 stack.
     implementation("androidx.media3:media3-transformer:$media3")
+    // Extra output containers (3GP) for the video editor.
+    implementation("androidx.media3:media3-muxer:$media3")
 
     // FFmpeg decoders: the same idea VLC uses — when the phone has no
     // hardware decoder for a codec, a software one takes over instead of

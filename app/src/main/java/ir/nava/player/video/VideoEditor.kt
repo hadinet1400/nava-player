@@ -18,7 +18,9 @@ import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.effect.TextOverlay
+import androidx.media3.transformer.AudioEncoderSettings
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
@@ -26,6 +28,7 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -71,9 +74,39 @@ object VideoEditor {
             var progressJob: Job? = null
             try {
                 suspendCancellableCoroutine { continuation ->
-                    val transformer = Transformer.Builder(context.applicationContext)
-                        .setVideoMimeType(MimeTypes.VIDEO_H264)
+                    val encoderFactory = DefaultEncoderFactory.Builder(context.applicationContext)
+                        .apply {
+                            if (!config.audioOnly && config.quality.bitrate > 0) {
+                                setRequestedVideoEncoderSettings(
+                                    VideoEncoderSettings.Builder()
+                                        .setBitrate(config.quality.bitrate)
+                                        .build()
+                                )
+                            }
+                            if (config.audioBitrateKbps > 0) {
+                                setRequestedAudioEncoderSettings(
+                                    AudioEncoderSettings.Builder()
+                                        .setBitrate(config.audioBitrateKbps * 1000)
+                                        .build()
+                                )
+                            }
+                        }
+                        .build()
+
+                    val videoMime = if (config.audioOnly) {
+                        MimeTypes.VIDEO_H264
+                    } else {
+                        config.format.videoMimeType
+                    }
+                    val builder = Transformer.Builder(context.applicationContext)
+                        .setVideoMimeType(videoMime)
                         .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                        .setEncoderFactory(encoderFactory)
+                    if (!config.audioOnly && config.format == VideoOutputFormat.THREE_GP) {
+                        // The default muxer only writes MP4; 3GP needs its own muxer.
+                        builder.setMuxerFactory(ContainerMuxer.threeGpFactory())
+                    }
+                    val transformer = builder
                         .setListener(object : Transformer.Listener {
                             override fun onCompleted(
                                 composition: Composition,
@@ -204,7 +237,7 @@ object VideoEditor {
                     .build()
             )
                 .setEffects(effects)
-                .setRemoveAudio(config.mute || config.audioOnly)
+                .setRemoveAudio(config.mute)
                 .setRemoveVideo(config.audioOnly)
                 .build()
         )
@@ -213,7 +246,7 @@ object VideoEditor {
             items.add(
                 EditedMediaItem.Builder(MediaItem.fromUri(second))
                     .setEffects(Effects(audioProcessors, videoEffects))
-                    .setRemoveAudio(config.mute || config.audioOnly)
+                    .setRemoveAudio(config.mute)
                     .setRemoveVideo(config.audioOnly)
                     .build()
             )
@@ -230,10 +263,15 @@ object VideoEditor {
     }
 
     private fun rotationEffect(config: VideoEditConfig): Effect? {
-        if (config.rotationDegrees == 0f && !config.flipHorizontal) return null
+        if (config.rotationDegrees == 0f && !config.flipHorizontal && !config.flipVertical) return null
         val builder = ScaleAndRotateTransformation.Builder()
             .setRotationDegrees(config.rotationDegrees)
-        if (config.flipHorizontal) builder.setScale(-1f, 1f)
+        if (config.flipHorizontal || config.flipVertical) {
+            builder.setScale(
+                if (config.flipHorizontal) -1f else 1f,
+                if (config.flipVertical) -1f else 1f
+            )
+        }
         return builder.build()
     }
 
@@ -267,6 +305,17 @@ object VideoEditor {
             .adjustLightness(6f)
             .adjustSaturation(-10f)
             .build()
+
+        VideoFilter.SEPIA -> HslAdjustment.Builder()
+            .adjustHue(-18f)
+            .adjustSaturation(-45f)
+            .adjustLightness(2f)
+            .build()
+
+        VideoFilter.FADED -> HslAdjustment.Builder()
+            .adjustSaturation(-35f)
+            .adjustLightness(8f)
+            .build()
     }
 
     private fun captionEffect(config: VideoEditConfig): Effect? {
@@ -295,7 +344,7 @@ object VideoEditor {
             "رمزگشای این ویدیو باز نشد. ممکن است فایل خراب یا با کدک ناشناخته باشد."
 
         ExportException.ERROR_CODE_ENCODING_FORMAT_UNSUPPORTED ->
-            "گوشی نمی‌تواند ویدیوی خروجی را رمزگذاری کند."
+            "گوشی نمی‌تواند ویدیو را با این فرمت بسازد. فرمت MP4 · H.264 را انتخاب کن."
 
         ExportException.ERROR_CODE_IO_FILE_NOT_FOUND ->
             "فایل ورودی پیدا نشد."
