@@ -51,12 +51,23 @@ class VideoEditException(message: String, cause: Throwable? = null) : Exception(
  */
 object VideoEditor {
 
-    /** Video effects for the live preview (everything except output size). */
+    /**
+     * Video effects for the live preview (everything except output size and
+     * the caption, which the editor draws itself as a Compose overlay so the
+     * text is always visible while typing).
+     */
     fun previewEffects(config: VideoEditConfig): List<Effect> {
         val effects = ArrayList<Effect>()
         rotationEffect(config)?.let(effects::add)
+        if (config.aspectRatio != null) {
+            effects.add(
+                Presentation.createForAspectRatio(
+                    config.aspectRatio,
+                    Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+                )
+            )
+        }
         colorEffect(config.filter)?.let(effects::add)
-        captionEffect(config)?.let(effects::add)
         return effects
     }
 

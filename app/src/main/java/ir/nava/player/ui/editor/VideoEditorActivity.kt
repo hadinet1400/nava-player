@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.view.LayoutInflater
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -27,6 +28,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -46,6 +48,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Movie
@@ -87,28 +90,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import ir.nava.player.R
 import ir.nava.player.audio.AudioEditor
 import ir.nava.player.audio.EditConfig
 import ir.nava.player.audio.OutputFormat
 import ir.nava.player.data.LibraryStore
 import ir.nava.player.playback.NavaRenderersFactory
 import ir.nava.player.ui.theme.NavaTheme
+import ir.nava.player.ui.video.faDigits
 import ir.nava.player.util.formatDuration
 import ir.nava.player.video.AudioOnlyFormat
 import ir.nava.player.video.TextPosition
@@ -124,6 +136,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.roundToInt
 
 /**
  * The video editor. Every change is previewed live in the player and the
@@ -472,6 +485,7 @@ private fun VideoEditorScreen(
     var activeTool by remember { mutableStateOf<Tool?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     var position by remember { mutableLongStateOf(0L) }
+    var videoAspect by remember { mutableFloatStateOf(16f / 9f) }
 
     val total = duration.coerceAtLeast(0L)
     val minLen = if (total > 0L) minOf(300L, total) else 0L
@@ -585,6 +599,13 @@ private fun VideoEditorScreen(
                     duration = known
                 }
             }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    val ratio = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+                    if (ratio.isFinite() && ratio > 0f) videoAspect = ratio
+                }
+            }
         }
         player.addListener(listener)
         // The player was prepared before this screen attached, so STATE_READY
@@ -592,6 +613,11 @@ private fun VideoEditorScreen(
         val known = player.duration
         if (player.playbackState == Player.STATE_READY && known > 0L && known != C.TIME_UNSET) {
             duration = known
+        }
+        val initialSize = player.videoSize
+        if (initialSize.width > 0 && initialSize.height > 0) {
+            val ratio = initialSize.width * initialSize.pixelWidthHeightRatio / initialSize.height
+            if (ratio.isFinite() && ratio > 0f) videoAspect = ratio
         }
         onDispose { player.removeListener(listener) }
     }
@@ -612,11 +638,20 @@ private fun VideoEditorScreen(
         }
     }
 
-    // Live preview of rotation, colour and caption while the user tweaks them.
-    LaunchedEffect(rotation, flip, flipVertical, filter, caption, captionPosition, captionScale, captionColor) {
+    // Live preview of rotation, crop and colour filters while the user
+    // tweaks them. The caption itself is drawn by the preview overlay below.
+    LaunchedEffect(rotation, flip, flipVertical, filter, aspectRatio) {
         runCatching {
             player.setVideoEffects(VideoEditor.previewEffects(config))
         }
+    }
+
+    // Speed and volume preview matches what will be exported.
+    LaunchedEffect(speed) {
+        runCatching { player.setPlaybackSpeed(speed) }
+    }
+    LaunchedEffect(mute, volume) {
+        player.volume = if (mute) 0f else volume.coerceIn(0f, 1f)
     }
 
     // Bring a freshly opened tool panel into view.
@@ -692,17 +727,95 @@ private fun VideoEditorScreen(
                             .clip(RoundedCornerShape(18.dp))
                             .background(Color.Black)
                     ) {
-                        AndroidView(
-                            factory = { ctx ->
-                                PlayerView(ctx).apply {
-                                    useController = false
-                                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                    setShutterBackgroundColor(AndroidColor.BLACK)
-                                    this.player = player
+                        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                            val boxWidth = maxWidth
+                            val boxHeight = maxHeight
+                            val turned = ((rotation % 360f) + 360f) % 360f
+                            val quarterTurn = turned == 90f || turned == 270f
+                            val baseAspect = if (quarterTurn) {
+                                if (videoAspect > 0f) 1f / videoAspect else 9f / 16f
+                            } else {
+                                videoAspect
+                            }
+                            val frameAspect = (aspectRatio ?: baseAspect).let {
+                                if (it.isFinite() && it > 0.01f) it else 16f / 9f
+                            }
+                            val boxRatio = boxWidth.value / boxHeight.value.coerceAtLeast(0.001f)
+                            val frameWidth: Dp
+                            val frameHeight: Dp
+                            if (boxRatio > frameAspect) {
+                                frameHeight = boxHeight
+                                frameWidth = boxHeight * frameAspect
+                            } else {
+                                frameWidth = boxWidth
+                                frameHeight = boxWidth / frameAspect
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .size(frameWidth, frameHeight)
+                                    .align(Alignment.Center)
+                            ) {
+                                AndroidView(
+                                    factory = { ctx ->
+                                        (LayoutInflater.from(ctx)
+                                            .inflate(R.layout.view_editor_preview, null) as PlayerView)
+                                            .apply {
+                                                useController = false
+                                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                                setShutterBackgroundColor(AndroidColor.BLACK)
+                                                this.player = player
+                                            }
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+
+                                val previewText = caption.trim()
+                                if (previewText.isNotEmpty()) {
+                                    val captionAlignment = when (captionPosition) {
+                                        TextPosition.TOP -> Alignment.TopCenter
+                                        TextPosition.MIDDLE -> Alignment.Center
+                                        TextPosition.BOTTOM -> Alignment.BottomCenter
+                                    }
+                                    val sizeDp = (frameHeight * 0.06f * captionScale)
+                                        .coerceAtMost(frameHeight * 0.30f)
+                                    val fontSize = with(LocalDensity.current) { sizeDp.toSp() }
+                                    Text(
+                                        text = previewText,
+                                        color = Color(captionColor),
+                                        fontSize = fontSize,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            shadow = Shadow(
+                                                color = Color.Black.copy(alpha = 0.9f),
+                                                offset = Offset(0f, 2f),
+                                                blurRadius = 6f
+                                            )
+                                        ),
+                                        modifier = Modifier
+                                            .align(captionAlignment)
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp, vertical = 8.dp)
+                                    )
+                                } else if (activeTool == Tool.CAPTION) {
+                                    Text(
+                                        text = "متن شما اینجا نمایش داده می‌شود",
+                                        color = Color.White.copy(alpha = 0.65f),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .padding(10.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color.Black.copy(alpha = 0.45f))
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
                                 }
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
+                            }
+                        }
 
                         Box(
                             modifier = Modifier
@@ -962,50 +1075,77 @@ private fun VideoEditorScreen(
                                         placeholder = { Text("مثلاً: نوا پلیر") },
                                         singleLine = true,
                                         shape = RoundedCornerShape(12.dp),
+                                        trailingIcon = {
+                                            if (caption.isNotEmpty()) {
+                                                IconButton(onClick = { caption = "" }) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Close,
+                                                        contentDescription = "پاک کردن متن"
+                                                    )
+                                                }
+                                            }
+                                        },
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     Spacer(Modifier.height(8.dp))
-                                    PanelSubtitle("جای متن")
+                                    PanelSubtitle("جای متن در تصویر")
                                     ChipRow(
                                         options = TextPosition.entries.map { it to it.label },
                                         selected = captionPosition,
                                         onSelect = { captionPosition = it }
                                     )
                                     Spacer(Modifier.height(4.dp))
-                                    PanelSubtitle("اندازه: ${(captionScale * 10).toInt()}")
+                                    PanelSubtitle(
+                                        "اندازهٔ متن: ${faDigits((captionScale * 10).roundToInt().toString())}"
+                                    )
                                     Slider(
                                         value = captionScale,
                                         onValueChange = { captionScale = it },
                                         valueRange = 0.6f..4f
                                     )
-                                    PanelSubtitle("رنگ")
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    PanelSubtitle("رنگ متن")
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
                                         VideoEditor.captionColors.forEach { (label, color) ->
-                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            val selected = captionColor == color
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable { captionColor = color }
+                                                    .padding(horizontal = 2.dp, vertical = 2.dp)
+                                            ) {
                                                 Box(
                                                     modifier = Modifier
                                                         .size(30.dp)
                                                         .clip(CircleShape)
                                                         .background(Color(color))
                                                         .border(
-                                                            width = if (captionColor == color) 3.dp else 1.dp,
-                                                            color = if (captionColor == color) {
+                                                            width = if (selected) 3.dp else 1.dp,
+                                                            color = if (selected) {
                                                                 MaterialTheme.colorScheme.primary
                                                             } else {
                                                                 MaterialTheme.colorScheme.outline
                                                             },
                                                             shape = CircleShape
                                                         )
-                                                        .clickable { captionColor = color }
                                                 )
+                                                Spacer(Modifier.height(2.dp))
                                                 Text(
                                                     text = label,
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    color = if (selected) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    }
                                                 )
                                             }
                                         }
                                     }
+                                    Hint("متن همین حالا روی پیش‌نمایش بالا دیده می‌شود و در خروجی هم همین‌شکل چاپ می‌شود.")
                                 }
 
                                 Tool.AUDIO -> {

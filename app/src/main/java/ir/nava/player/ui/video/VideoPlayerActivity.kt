@@ -1534,6 +1534,28 @@ private fun VideoPlayerScreen(
                 mirrorV = value
                 showFeedback(if (value) "قرینهٔ عمودی روشن شد" else "قرینهٔ عمودی خاموش شد")
             },
+            rotation = rotation,
+            onRotation = { value ->
+                rotation = value
+                showFeedback("چرخش تصویر: ${faDigits(value.toString())} درجه")
+            },
+            resizeMode = resizeMode,
+            onResizeMode = { mode ->
+                resizeMode = mode
+                playerView.resizeMode = mode
+                showFeedback(
+                    when (mode) {
+                        AspectRatioFrameLayout.RESIZE_MODE_FILL -> "نسبت تصویر: پر کردن"
+                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "نسبت تصویر: برش"
+                        else -> "نسبت تصویر: اصلی"
+                    }
+                )
+            },
+            zoom = zoom,
+            onZoom = { value ->
+                zoom = value
+                showFeedback("بزرگ‌نمایی: ${formatSpeed(value)}")
+            },
             onResetPicture = {
                 mirrorH = false
                 mirrorV = false
