@@ -1,5 +1,6 @@
 package ir.nava.player.ui.editor
 
+import android.graphics.Color as AndroidColor
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent

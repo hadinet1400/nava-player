@@ -1,5 +1,6 @@
 package ir.nava.player.ui.video
 
+import android.graphics.Color as AndroidColor
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
