@@ -1597,6 +1597,7 @@ private fun VideoPlayerScreen(
                     .fillMaxWidth()
                     .heightIn(max = 620.dp)
                     .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 32.dp)
             ) {
@@ -1935,6 +1936,7 @@ private fun VideoPlayerScreen(
                     .fillMaxWidth()
                     .heightIn(max = 520.dp)
                     .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 32.dp)
             ) {
