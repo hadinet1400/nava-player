@@ -152,6 +152,10 @@ data class VideoEditConfig(
     val saturation: Float = 0f,
     /** Hue rotation in degrees (-45..45). */
     val hue: Float = 0f,
+    /** Contrast boost or cut (-100..100). */
+    val contrast: Float = 0f,
+    /** Warm (positive) or cool (negative) colour temperature (-100..100). */
+    val warmth: Float = 0f,
     /** A second, sticker-like text placed on the video. */
     val sticker: String? = null,
     val stickerPosition: TextPosition = TextPosition.TOP,

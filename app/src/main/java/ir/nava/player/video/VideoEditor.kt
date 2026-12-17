@@ -13,10 +13,12 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.audio.SpeedProvider
+import androidx.media3.effect.Contrast
 import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.RgbAdjustment
 import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.effect.TextOverlay
 import androidx.media3.transformer.AudioEncoderSettings
@@ -70,7 +72,9 @@ object VideoEditor {
             )
         }
         colorEffect(config.filter)?.let(effects::add)
-        tuneEffect(config)?.let(effects::add)
+        tuneEffect(config).forEach(effects::add)
+        contrastEffect(config)?.let(effects::add)
+        warmthEffect(config)?.let(effects::add)
         return effects
     }
 
@@ -220,7 +224,9 @@ object VideoEditor {
         }
 
         colorEffect(config.filter)?.let(videoEffects::add)
-        tuneEffect(config)?.let(videoEffects::add)
+        tuneEffect(config).forEach(videoEffects::add)
+        contrastEffect(config)?.let(videoEffects::add)
+        warmthEffect(config)?.let(videoEffects::add)
         captionEffect(config)?.let(videoEffects::add)
         stickerEffect(config)?.let(videoEffects::add)
 
@@ -362,13 +368,29 @@ object VideoEditor {
     }
 
     /** Brightness (lightness), saturation and hue tuning sliders. */
-    private fun tuneEffect(config: VideoEditConfig): Effect? {
-        if (config.brightness == 0f && config.saturation == 0f && config.hue == 0f) return null
+    private fun tuneEffect(config: VideoEditConfig): List<Effect> {
+        if (config.brightness == 0f && config.saturation == 0f && config.hue == 0f) return emptyList()
         val builder = HslAdjustment.Builder()
         if (config.hue != 0f) builder.adjustHue(config.hue.coerceIn(-180f, 180f))
         if (config.saturation != 0f) builder.adjustSaturation(config.saturation.coerceIn(-100f, 100f))
         if (config.brightness != 0f) builder.adjustLightness(config.brightness.coerceIn(-100f, 100f))
-        return builder.build()
+        return listOf(builder.build())
+    }
+
+    /** Contrast slider: -100..100 is mapped to Media3's -1..1 range. */
+    private fun contrastEffect(config: VideoEditConfig): Effect? {
+        if (config.contrast == 0f) return null
+        return Contrast((config.contrast / 100f).coerceIn(-1f, 1f))
+    }
+
+    /** Warmth/coolness slider: shifts red up and blue down (or the reverse). */
+    private fun warmthEffect(config: VideoEditConfig): Effect? {
+        if (config.warmth == 0f) return null
+        val amount = (config.warmth / 100f).coerceIn(-1f, 1f) * 0.3f
+        return RgbAdjustment.Builder()
+            .setRedScale(1f + amount)
+            .setBlueScale(1f - amount)
+            .build()
     }
 
     private fun textOverlay(

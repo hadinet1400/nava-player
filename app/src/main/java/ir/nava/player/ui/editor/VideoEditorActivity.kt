@@ -489,6 +489,8 @@ private fun VideoEditorScreen(
     var brightness by remember { mutableFloatStateOf(0f) }
     var saturation by remember { mutableFloatStateOf(0f) }
     var hue by remember { mutableFloatStateOf(0f) }
+    var contrast by remember { mutableFloatStateOf(0f) }
+    var warmth by remember { mutableFloatStateOf(0f) }
     var sticker by remember { mutableStateOf("") }
     var stickerPosition by remember { mutableStateOf(TextPosition.TOP) }
     var stickerScale by remember { mutableFloatStateOf(1.2f) }
@@ -542,6 +544,8 @@ private fun VideoEditorScreen(
         brightness = brightness,
         saturation = saturation,
         hue = hue,
+        contrast = contrast,
+        warmth = warmth,
         sticker = sticker.ifBlank { null },
         stickerPosition = stickerPosition,
         stickerScale = stickerScale,
@@ -557,7 +561,8 @@ private fun VideoEditorScreen(
         filter != VideoFilter.NONE || outputFormat != VideoOutputFormat.MP4_H264 ||
         quality != VideoQuality.AUTO || audioBitrate != 0 || caption.isNotBlank() || mute ||
         volume != 1f || audioOnly || appendUri != null || brightness != 0f ||
-        saturation != 0f || hue != 0f || sticker.isNotBlank() || bgMusicUri != null ||
+        saturation != 0f || hue != 0f || contrast != 0f || warmth != 0f ||
+        sticker.isNotBlank() || bgMusicUri != null ||
         pitchSemitones != 0f
 
     fun resetAll() {
@@ -586,6 +591,8 @@ private fun VideoEditorScreen(
         brightness = 0f
         saturation = 0f
         hue = 0f
+        contrast = 0f
+        warmth = 0f
         sticker = ""
         stickerPosition = TextPosition.TOP
         stickerScale = 1.2f
@@ -607,7 +614,8 @@ private fun VideoEditorScreen(
         Tool.ROTATE -> rotation != 0f || flip || flipVertical
         Tool.FILTER -> filter != VideoFilter.NONE
         Tool.CAPTION -> caption.isNotBlank()
-        Tool.TUNE -> brightness != 0f || saturation != 0f || hue != 0f
+        Tool.TUNE -> brightness != 0f || saturation != 0f || hue != 0f ||
+            contrast != 0f || warmth != 0f
         Tool.STICKER -> sticker.isNotBlank()
         Tool.AUDIO -> mute || volume != 1f || audioOnly || audioBitrate != 0 ||
             bgMusicUri != null || pitchSemitones != 0f
@@ -699,7 +707,10 @@ private fun VideoEditorScreen(
 
     // Live preview of rotation, crop and colour filters while the user
     // tweaks them. The caption itself is drawn by the preview overlay below.
-    LaunchedEffect(rotation, flip, flipVertical, filter, aspectRatio, brightness, saturation, hue) {
+    LaunchedEffect(
+        rotation, flip, flipVertical, filter, aspectRatio,
+        brightness, saturation, hue, contrast, warmth
+    ) {
         runCatching {
             player.setVideoEffects(VideoEditor.previewEffects(config))
         }
@@ -1247,6 +1258,22 @@ private fun VideoEditorScreen(
                                         valueRange = -100f..100f
                                     )
                                     PanelSubtitle(
+                                        "کنتراست: ${faDigits(contrast.roundToInt().toString())}"
+                                    )
+                                    Slider(
+                                        value = contrast,
+                                        onValueChange = { contrast = it },
+                                        valueRange = -100f..100f
+                                    )
+                                    PanelSubtitle(
+                                        "گرمی رنگ: ${faDigits(warmth.roundToInt().toString())}"
+                                    )
+                                    Slider(
+                                        value = warmth,
+                                        onValueChange = { warmth = it },
+                                        valueRange = -100f..100f
+                                    )
+                                    PanelSubtitle(
                                         "چرخش رنگ: ${faDigits(hue.roundToInt().toString())}°"
                                     )
                                     Slider(
@@ -1254,12 +1281,16 @@ private fun VideoEditorScreen(
                                         onValueChange = { hue = it },
                                         valueRange = -45f..45f
                                     )
-                                    if (brightness != 0f || saturation != 0f || hue != 0f) {
+                                    if (brightness != 0f || saturation != 0f || hue != 0f ||
+                                        contrast != 0f || warmth != 0f
+                                    ) {
                                         Spacer(Modifier.height(4.dp))
                                         TextButton(onClick = {
                                             brightness = 0f
                                             saturation = 0f
                                             hue = 0f
+                                            contrast = 0f
+                                            warmth = 0f
                                         }) { Text("بازگرداندن رنگ به حالت عادی") }
                                     }
                                     Hint("این تنظیم‌ها روی فیلتر انتخابی هم اعمال می‌شوند و از فیلتر جدایند.")
