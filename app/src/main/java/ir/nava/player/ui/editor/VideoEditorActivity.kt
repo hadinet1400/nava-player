@@ -967,7 +967,7 @@ private fun VideoEditorScreen(
                                 if (captionText.isNotEmpty()) {
                                     DraggableOverlay(
                                         text = captionText,
-                                        color = captionColor,
+                                        color = Color(captionColor),
                                         scale = captionScale,
                                         x = captionX,
                                         y = captionY,
@@ -997,7 +997,7 @@ private fun VideoEditorScreen(
                                 if (stickerText.isNotEmpty()) {
                                     DraggableOverlay(
                                         text = stickerText,
-                                        color = stickerColor,
+                                        color = Color(stickerColor),
                                         scale = stickerScale,
                                         x = stickerX,
                                         y = stickerY,

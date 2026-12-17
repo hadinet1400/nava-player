@@ -267,7 +267,7 @@ object VideoEditor {
                 items.add(
                     EditedMediaItem.Builder(MediaItem.fromUri(image))
                         .setDurationUs(durationUs)
-                        .setFrameRate(30f)
+                        .setFrameRate(30)
                         .setEffects(
                             Effects(
                                 emptyList(),
