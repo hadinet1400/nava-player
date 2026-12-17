@@ -63,14 +63,9 @@ object VideoEditor {
     fun previewEffects(config: VideoEditConfig): List<Effect> {
         val effects = ArrayList<Effect>()
         rotationEffect(config)?.let(effects::add)
-        if (config.aspectRatio != null) {
-            effects.add(
-                Presentation.createForAspectRatio(
-                    config.aspectRatio,
-                    Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
-                )
-            )
-        }
+        // The aspect ratio crop is handled by the preview frame itself (it
+        // zooms the player surface to fill the chosen frame), so it is not
+        // added again here.
         colorEffect(config.filter)?.let(effects::add)
         tuneEffect(config).forEach(effects::add)
         contrastEffect(config)?.let(effects::add)
@@ -209,6 +204,10 @@ object VideoEditor {
             audioProcessors.add(pair.first)
             videoEffects.add(pair.second)
         }
+        // The intro image keeps its own duration, so it must not get the
+        // speed effect (which is always the first video effect when present).
+        val speedVideoEffect: Effect? =
+            if (config.speed != 1f && !config.audioOnly) videoEffects.firstOrNull() else null
 
         rotationEffect(config)?.let(videoEffects::add)
 
@@ -219,7 +218,8 @@ object VideoEditor {
                     Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
                 )
             )
-        } else if (config.targetHeight != null) {
+        }
+        if (config.targetHeight != null) {
             videoEffects.add(Presentation.createForHeight(config.targetHeight))
         }
 
@@ -258,6 +258,27 @@ object VideoEditor {
             .build()
 
         val items = ArrayList<EditedMediaItem>()
+        // An optional still image shown at the very start, before the clip.
+        // Transformer turns image inputs into video frames at the given frame
+        // rate and duration, so it becomes a normal part of the same sequence.
+        if (!config.audioOnly) {
+            config.introImageUri?.let { image ->
+                val durationUs = config.introDurationMs.coerceIn(500L, 10_000L) * 1000L
+                items.add(
+                    EditedMediaItem.Builder(MediaItem.fromUri(image))
+                        .setDurationUs(durationUs)
+                        .setFrameRate(30f)
+                        .setEffects(
+                            Effects(
+                                emptyList(),
+                                videoEffects.filterNot { it === speedVideoEffect }
+                            )
+                        )
+                        .setRemoveAudio(true)
+                        .build()
+                )
+            }
+        }
         items.add(
             EditedMediaItem.Builder(
                 MediaItem.Builder()
@@ -303,7 +324,9 @@ object VideoEditor {
             sequences.add(bgSequence)
         }
         val builder = Composition.Builder(sequences)
-        if ((config.speed != 1f && !config.audioOnly) || bgMusic != null) {
+        if ((config.speed != 1f && !config.audioOnly) || bgMusic != null ||
+            config.introImageUri != null
+        ) {
             // Needed so every sequence has an audio timeline to follow when
             // one of them has no sound (or the clip itself is muted).
             builder.experimentalSetForceAudioTrack(true)
@@ -396,7 +419,8 @@ object VideoEditor {
     private fun textOverlay(
         text: String,
         color: Int,
-        position: TextPosition,
+        xFraction: Float,
+        yFraction: Float,
         scale: Float
     ): OverlayEffect {
         val styled = SpannableString(text).apply {
@@ -407,8 +431,11 @@ object VideoEditor {
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
             )
         }
+        // 0..1 from the top-left corner becomes -1..1 NDC (Y points up).
+        val ndcX = (xFraction.coerceIn(0f, 1f) * 2f - 1f)
+        val ndcY = (1f - yFraction.coerceIn(0f, 1f) * 2f)
         val settings = OverlaySettings.Builder()
-            .setBackgroundFrameAnchor(0f, position.anchorY)
+            .setBackgroundFrameAnchor(ndcX, ndcY)
             .setOverlayFrameAnchor(0f, 0f)
             .setScale(scale, scale)
             .setAlphaScale(1f)
@@ -419,13 +446,17 @@ object VideoEditor {
     private fun captionEffect(config: VideoEditConfig): Effect? {
         val text = config.caption?.trim().orEmpty()
         if (text.isEmpty()) return null
-        return textOverlay(text, config.captionColor, config.captionPosition, config.captionScale)
+        return textOverlay(
+            text, config.captionColor, config.captionX, config.captionY, config.captionScale
+        )
     }
 
     private fun stickerEffect(config: VideoEditConfig): Effect? {
         val text = config.sticker?.trim().orEmpty()
         if (text.isEmpty()) return null
-        return textOverlay(text, config.stickerColor, config.stickerPosition, config.stickerScale)
+        return textOverlay(
+            text, config.stickerColor, config.stickerX, config.stickerY, config.stickerScale
+        )
     }
 
     private fun describe(error: ExportException): String = when (error.errorCode) {

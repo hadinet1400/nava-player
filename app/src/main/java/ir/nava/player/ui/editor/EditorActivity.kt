@@ -24,7 +24,9 @@ import ir.nava.player.audio.AudioJob
 import ir.nava.player.audio.AudioLab
 import ir.nava.player.audio.AudioTool
 import ir.nava.player.audio.OutputFormat
+import ir.nava.player.data.AudioTrack
 import ir.nava.player.data.LibraryStore
+import ir.nava.player.data.MediaStoreSource
 import ir.nava.player.ui.theme.NavaTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -48,6 +50,8 @@ class EditorActivity : ComponentActivity() {
         AudioTool.fromId(intent.getStringExtra(EXTRA_TOOL))
     }
 
+    private val libraryTracks = androidx.compose.runtime.mutableStateOf<List<AudioTrack>>(emptyList())
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -61,6 +65,12 @@ class EditorActivity : ComponentActivity() {
                 true
             )
             .build()
+
+        lifecycleScope.launch {
+            val list = runCatching { MediaStoreSource.loadAudio(applicationContext) }
+                .getOrDefault(emptyList())
+            libraryTracks.value = list
+        }
 
         setContent {
             val store = LibraryStore(this)
@@ -78,6 +88,11 @@ class EditorActivity : ComponentActivity() {
                         statusMessage = statusMessage.value,
                         exportDone = exportDone.value,
                         exo = exo,
+                        libraryTracks = libraryTracks.value,
+                        initialUri = intent.getStringExtra(EXTRA_TRACK_URI)
+                            ?.let(Uri::parse),
+                        initialName = intent.getStringExtra(EXTRA_TRACK_TITLE) ?: "",
+                        initialDurationMs = intent.getLongExtra(EXTRA_TRACK_DURATION, 0L),
                         onBack = { if (!exporting.value) finish() },
                         onLoadPreview = { uri -> loadPreview(uri) },
                         onExport = { job -> startJob(job) },
@@ -214,10 +229,22 @@ class EditorActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_TOOL = "extra_tool"
+        private const val EXTRA_TRACK_URI = "extra_track_uri"
+        private const val EXTRA_TRACK_TITLE = "extra_track_title"
+        private const val EXTRA_TRACK_DURATION = "extra_track_duration"
 
-        fun toolIntent(context: Context, tool: AudioTool): Intent =
+        fun toolIntent(
+            context: Context,
+            tool: AudioTool,
+            track: AudioTrack? = null
+        ): Intent =
             Intent(context, EditorActivity::class.java).apply {
                 putExtra(EXTRA_TOOL, tool.id)
+                if (track != null) {
+                    putExtra(EXTRA_TRACK_URI, track.uri.toString())
+                    putExtra(EXTRA_TRACK_TITLE, track.title)
+                    putExtra(EXTRA_TRACK_DURATION, track.durationMs)
+                }
             }
     }
 }

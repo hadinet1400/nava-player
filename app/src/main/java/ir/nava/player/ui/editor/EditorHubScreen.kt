@@ -54,9 +54,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -118,8 +122,9 @@ private fun AudioTool.shortLabel(): String = when (this) {
 }
 
 /**
- * The dedicated editor section: all audio tools in a 3-column grid, plus the
- * video editor. Each tile opens a focused tool screen that picks its own file.
+ * The dedicated editor section. The home view has two clearly separate
+ * entries: «ویرایش آهنگ» (every song of the player library plus the audio
+ * tools) and «ویرایش ویدیو» (every video of the library). They never mix.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -131,9 +136,17 @@ fun EditorHubScreen(
     val tracks by library.tracks.collectAsState()
     val videos by library.videos.collectAsState()
 
-    var tagPicker by remember { mutableStateOf(false) }
+    /** 0 = home, 1 = audio editor. Video editing opens its own screen. */
+    var section by remember { mutableStateOf(0) }
+    var selectedTrack by remember { mutableStateOf<AudioTrack?>(null) }
+    var trackPicker by remember { mutableStateOf(false) }
+    var pendingTool by remember { mutableStateOf<AudioTool?>(null) }
     var tagTarget by remember { mutableStateOf<AudioTrack?>(null) }
     var videoPicker by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        if (tracks.isEmpty() || videos.isEmpty()) library.refresh()
+    }
 
     val audioLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -166,10 +179,14 @@ fun EditorHubScreen(
     }
 
     fun openTool(tool: AudioTool) {
-        if (tool == AudioTool.TAG) {
-            tagPicker = true
+        val track = selectedTrack
+        if (tool == AudioTool.TAG && track != null) {
+            tagTarget = track
+        } else if (track == null) {
+            pendingTool = tool
+            trackPicker = true
         } else {
-            audioLauncher.launch(EditorActivity.toolIntent(context, tool))
+            audioLauncher.launch(EditorActivity.toolIntent(context, tool, track))
         }
     }
 
@@ -189,17 +206,23 @@ fun EditorHubScreen(
                 .padding(top = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = {
+                if (section == 1) section = 0 else onBack()
+            }) {
                 Icon(Icons.Filled.ArrowForward, contentDescription = "بازگشت")
             }
             Column {
                 Text(
-                    text = "ویرایشگر",
+                    text = if (section == 0) "ویرایشگر" else "ویرایش آهنگ",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "ویرایش آهنگ و ویدیو، همه روی خود گوشی",
+                    text = if (section == 0) {
+                        "ویرایش آهنگ و ویدیو، جدا از هم و همه روی خود گوشی"
+                    } else {
+                        "آهنگ‌های پلیر، ابزارهای ویرایش و خروجی در Music/Nava"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -208,94 +231,183 @@ fun EditorHubScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.MusicNote,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Spacer(Modifier.width(10.dp))
+        if (section == 0) {
+            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Tune,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "یکی از دو بخش را انتخاب کن: ویرایش آهنگ (متن، صدا و ابزارهای موسیقی) یا ویرایش ویدیو (تصویر، کیفیت، متن و آهنگ). فایل اصلی دست‌نخورده می‌ماند.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Spacer(Modifier.height(18.dp))
+                HubCard {
+                    SettingsNavRow(
+                        icon = Icons.Filled.MusicNote,
+                        title = "ویرایش آهنگ",
+                        subtitle = "همهٔ آهنگ‌های پلیر؛ برش، میکس، تبدیل، تگ و ۱۵ ابزار صوتی",
+                        onClick = { section = 1 }
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                HubCard {
+                    SettingsNavRow(
+                        icon = Icons.Filled.Movie,
+                        title = "ویرایش ویدیو",
+                        subtitle = "کیفیت ۴۸۰p تا ۴K، نسبت تصویر، متن و برچسب کشیدنی، عکس اول و آهنگ از پلیر",
+                        onClick = { videoPicker = true }
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "یکی از ابزارها را بزن؛ بعد از آن فایل صوتی دلخواهت را از گوشی انتخاب می‌کنی. فایل اصلی دست‌نخورده می‌ماند و خروجی در Music/Nava ذخیره می‌شود.",
+                    text = "ویرایش ویدیو بخش جدای خودش را دارد و هیچ ابزار ویدیویی داخل بخش آهنگ نیست.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-
-            Spacer(Modifier.height(18.dp))
-            Text(
-                text = "ویرایش آهنگ",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "ضبط، برش، میکس، تغییر صدا و بقیهٔ ابزارها",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(Modifier.height(14.dp))
-            val tools = AudioTool.entries
-            tools.chunked(3).forEach { rowTools ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    rowTools.forEach { tool ->
-                        ToolTile(
-                            tool = tool,
-                            modifier = Modifier.weight(1f),
-                            onClick = { openTool(tool) }
-                        )
-                    }
-                    repeat(3 - rowTools.size) {
-                        Spacer(Modifier.weight(1f))
+        } else {
+            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                val track = selectedTrack
+                if (track == null) {
+                    Text(
+                        text = "آهنگ موردنظر را از کتابخانهٔ پلیر انتخاب کن",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "همهٔ آهنگ‌های گوشی این‌جاست؛ یا مستقیم روی هر ابزار بزن تا آهنگ را همان‌جا انتخاب کنی.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    HubCard {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MusicNote,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = track.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${track.artist.ifBlank { "ناشناس" }} · ${formatDuration(track.durationMs)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            TextButton(onClick = { selectedTrack = null }) {
+                                Text("تغییر آهنگ")
+                            }
+                        }
                     }
                 }
-                Spacer(Modifier.height(16.dp))
-            }
 
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "ویرایش ویدیو",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(10.dp))
-            HubCard {
-                SettingsNavRow(
-                    icon = Icons.Filled.Movie,
-                    title = "ویرایش ویدیو",
-                    subtitle = "برش، سرعت، چرخش، اندازه، نسبت تصویر، فیلتر، متن، صدا، تغییر فرمت و چسباندن کلیپ",
-                    onClick = { videoPicker = true }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = "ابزارهای ویرایش آهنگ",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (track == null) {
+                        "روی هر ابزار بزن؛ اول آهنگ را انتخاب می‌کنی و بعد ابزار باز می‌شود."
+                    } else {
+                        "روی هر ابزار بزن تا روی همین آهنگ باز شود."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(14.dp))
+                val tools = AudioTool.entries
+                tools.chunked(3).forEach { rowTools ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowTools.forEach { tool ->
+                            ToolTile(
+                                tool = tool,
+                                modifier = Modifier.weight(1f),
+                                onClick = { openTool(tool) }
+                            )
+                        }
+                        repeat(3 - rowTools.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "همهٔ آهنگ‌های پلیر (${tracks.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(8.dp))
+                AudioLibraryList(
+                    tracks = tracks,
+                    selected = selectedTrack,
+                    onPick = { selectedTrack = it }
                 )
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "برای ویرایش ویدیو، یک ویدیو از کتابخانه انتخاب کن یا فایل تازه‌ای از حافظه باز کن.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 
-    if (tagPicker) {
+    if (trackPicker) {
         TrackPickerSheet(
             tracks = tracks,
-            title = "کدام آهنگ ویرایش شود؟",
-            onDismiss = { tagPicker = false },
+            title = if (pendingTool != null) {
+                "آهنگ را انتخاب کن تا «${pendingTool?.shortLabel() ?: "ابزار"}» باز شود"
+            } else {
+                "کدام آهنگ ویرایش شود؟"
+            },
+            onDismiss = {
+                trackPicker = false
+                pendingTool = null
+            },
             onPick = { track ->
-                tagPicker = false
-                tagTarget = track
+                trackPicker = false
+                val tool = pendingTool
+                pendingTool = null
+                if (tool == null) {
+                    selectedTrack = track
+                } else if (tool == AudioTool.TAG) {
+                    selectedTrack = track
+                    tagTarget = track
+                } else {
+                    audioLauncher.launch(EditorActivity.toolIntent(context, tool, track))
+                }
             }
         )
     }
@@ -327,6 +439,98 @@ fun EditorHubScreen(
                 videoFilePicker.launch(arrayOf("video/*"))
             }
         )
+    }
+}
+
+/** Searchable inline list of every song of the player library. */
+@Composable
+private fun AudioLibraryList(
+    tracks: List<AudioTrack>,
+    selected: AudioTrack?,
+    onPick: (AudioTrack) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(tracks, query) {
+        if (query.isBlank()) {
+            tracks
+        } else {
+            tracks.filter { track ->
+                track.title.contains(query, ignoreCase = true) ||
+                    track.artist.contains(query, ignoreCase = true) ||
+                    track.album.contains(query, ignoreCase = true)
+            }
+        }
+    }
+    OutlinedTextField(
+        value = query,
+        onValueChange = { query = it },
+        placeholder = { Text("جست‌وجوی آهنگ، خواننده یا آلبوم") },
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    )
+    Spacer(Modifier.height(8.dp))
+    if (filtered.isEmpty()) {
+        Text(
+            text = if (tracks.isEmpty()) {
+                "آهنگی در کتابخانه پیدا نشد. کتابخانه را اسکن کن."
+            } else {
+                "آهنگی با این نام پیدا نشد."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 12.dp)
+        )
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .heightIn(max = 420.dp)
+        ) {
+            LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                items(filtered, key = { it.id }) { track ->
+                    val isSelected = selected?.id == track.id
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPick(track) }
+                            .background(
+                                if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                } else {
+                                    Color.Transparent
+                                }
+                            )
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.LibraryMusic,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = track.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${track.artist.ifBlank { "ناشناس" }} · ${formatDuration(track.durationMs)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

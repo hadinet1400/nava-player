@@ -21,11 +21,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,23 +37,28 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -80,6 +88,7 @@ import ir.nava.player.audio.OutputFormat
 import ir.nava.player.audio.PcmRecorder
 import ir.nava.player.audio.SupportedBitrates
 import ir.nava.player.audio.estimateBytes
+import ir.nava.player.data.AudioTrack
 import ir.nava.player.util.formatDuration
 import ir.nava.player.util.formatSize
 import kotlinx.coroutines.delay
@@ -105,7 +114,7 @@ private val splitOptions = listOf(2, 3, 4, 5, 6)
  * One focused audio tool: pick a file, adjust the tool's own controls, export.
  * Every tool shares the same source card, preview and output format card.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun AudioToolScreen(
     tool: AudioTool,
@@ -116,6 +125,10 @@ fun AudioToolScreen(
     statusMessage: String?,
     exportDone: Boolean,
     exo: ExoPlayer,
+    libraryTracks: List<AudioTrack>,
+    initialUri: Uri?,
+    initialName: String,
+    initialDurationMs: Long,
     onBack: () -> Unit,
     onLoadPreview: (Uri) -> Unit,
     onExport: (AudioJob) -> Unit,
@@ -124,7 +137,14 @@ fun AudioToolScreen(
     val context = LocalContext.current
     val cacheDir = remember { File(context.cacheDir, "audio_edit") }
 
-    var source by remember { mutableStateOf<PickedAudio?>(null) }
+    var source by remember {
+        mutableStateOf(
+            initialUri?.let {
+                PickedAudio(it, initialName.ifBlank { "آهنگ" }, initialDurationMs)
+            }
+        )
+    }
+    var showTrackPicker by remember { mutableStateOf(false) }
     var layers by remember { mutableStateOf(listOf<LayerItem>()) }
     var nextLayerId by remember { mutableLongStateOf(1L) }
     var addingLayer by remember { mutableStateOf(false) }
@@ -155,6 +175,28 @@ fun AudioToolScreen(
     var recError by remember { mutableStateOf<String?>(null) }
     var recFile by remember { mutableStateOf<File?>(null) }
 
+    // A song picked in the editor hub is ready to preview as soon as we open.
+    LaunchedEffect(Unit) {
+        source?.let { onLoadPreview(it.uri) }
+    }
+
+    fun applyPicked(uri: Uri, name: String, duration: Long) {
+        if (addingLayer) {
+            layers = layers + LayerItem(
+                id = nextLayerId++,
+                uri = uri,
+                name = name,
+                durationMs = duration
+            )
+        } else {
+            source = PickedAudio(uri, name, duration)
+            durationMs = duration
+            layers = emptyList()
+            onLoadPreview(uri)
+        }
+        addingLayer = false
+    }
+
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -165,26 +207,13 @@ fun AudioToolScreen(
                 )
             }
             val probed = probeAudio(context, uri)
-            if (addingLayer) {
-                layers = layers + LayerItem(
-                    id = nextLayerId++,
-                    uri = uri,
-                    name = probed.first,
-                    durationMs = probed.second
-                )
-            } else {
-                source = PickedAudio(uri, probed.first, probed.second)
-                durationMs = probed.second
-                layers = emptyList()
-                onLoadPreview(uri)
-            }
-            addingLayer = false
+            applyPicked(uri, probed.first, probed.second)
         }
     }
 
     fun chooseFile(asLayer: Boolean) {
         addingLayer = asLayer
-        picker.launch(arrayOf("audio/*"))
+        showTrackPicker = true
     }
 
     fun startRecording() {
@@ -890,6 +919,127 @@ fun AudioToolScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+        }
+    }
+
+    if (showTrackPicker) {
+        AudioLibrarySheet(
+            tracks = libraryTracks,
+            title = if (addingLayer) "کدام آهنگ اضافه شود؟" else "کدام آهنگ ویرایش شود؟",
+            onDismiss = {
+                showTrackPicker = false
+                addingLayer = false
+            },
+            onPick = { track ->
+                showTrackPicker = false
+                applyPicked(track.uri, track.title, track.durationMs)
+            },
+            onBrowse = {
+                showTrackPicker = false
+                picker.launch(arrayOf("audio/*"))
+            }
+        )
+    }
+}
+
+/** Bottom sheet listing every song of the player library for the audio editor. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AudioLibrarySheet(
+    tracks: List<AudioTrack>,
+    title: String,
+    onDismiss: () -> Unit,
+    onPick: (AudioTrack) -> Unit,
+    onBrowse: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(tracks, query) {
+        if (query.isBlank()) {
+            tracks
+        } else {
+            tracks.filter { track ->
+                track.title.contains(query, ignoreCase = true) ||
+                    track.artist.contains(query, ignoreCase = true) ||
+                    track.album.contains(query, ignoreCase = true)
+            }
+        }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+            )
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("جست‌وجوی آهنگ، خواننده یا آلبوم") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+            TextButton(
+                onClick = onBrowse,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            ) {
+                Text("انتخاب فایل صوتی از حافظه")
+            }
+            if (filtered.isEmpty()) {
+                Text(
+                    text = if (tracks.isEmpty()) {
+                        "آهنگی در کتابخانه پیدا نشد. اول کتابخانه را اسکن کن یا از حافظه انتخاب کن."
+                    } else {
+                        "آهنگی با این نام پیدا نشد."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
+                )
+            } else {
+                LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                    items(filtered, key = { it.id }) { track ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onPick(track) }
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.LibraryMusic,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = track.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${track.artist.ifBlank { "ناشناس" }} · ${formatDuration(track.durationMs)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

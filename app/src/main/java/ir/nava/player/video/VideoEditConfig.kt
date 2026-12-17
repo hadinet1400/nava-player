@@ -79,20 +79,39 @@ enum class VideoOutputFormat(
     }
 }
 
-/** Video encoding quality (bitrate); AUTO lets the phone choose. */
-enum class VideoQuality(val label: String, val bitrate: Int) {
-    AUTO("خودکار", 0),
-    LOW("کم", 1_500_000),
-    MEDIUM("متوسط", 4_000_000),
-    HIGH("زیاد", 8_000_000);
+/**
+ * Output quality of the exported video: a real named quality with its own
+ * resolution and bitrate. AUTO keeps the source resolution and lets the phone
+ * choose the bitrate.
+ */
+enum class VideoQuality(val label: String, val bitrate: Int, val height: Int) {
+    AUTO("اصلی (خودکار)", 0, 0),
+    P480("480p", 3_000_000, 480),
+    P720("720p HD", 6_000_000, 720),
+    P1080("1080p Full HD", 12_000_000, 1080),
+    P1440("1440p 2K", 24_000_000, 1440),
+    P2160("2160p 4K", 48_000_000, 2160);
 
     val hint: String
         get() = when (this) {
-            AUTO -> "گوشی بهترین کیفیت مناسب اندازهٔ خروجی را انتخاب می‌کند."
-            LOW -> "حجم کم‌تر؛ مناسب ارسال و ذخیرهٔ فضا (حدود ۱٫۵ مگابیت بر ثانیه)."
-            MEDIUM -> "تعادل کیفیت و حجم (حدود ۴ مگابیت بر ثانیه)."
-            HIGH -> "بهترین کیفیت تصویر (حدود ۸ مگابیت بر ثانیه)."
+            AUTO -> "همان اندازه و کیفیت ویدیوی اصلی؛ گوشی بهترین بیت‌ریت مناسب را انتخاب می‌کند."
+            P480 -> "کیفیت 480p و بیت‌ریت حدود ۳ مگابیت بر ثانیه؛ فایل سبک برای ارسال سریع."
+            P720 -> "کیفیت 720p (HD) و بیت‌ریت حدود ۶ مگابیت بر ثانیه؛ مناسب شبکه‌های اجتماعی."
+            P1080 -> "کیفیت 1080p (Full HD) و بیت‌ریت حدود ۱۲ مگابیت بر ثانیه؛ تصویر شارپ و واضح."
+            P1440 -> "کیفیت 1440p (2K) و بیت‌ریت حدود ۲۴ مگابیت بر ثانیه؛ برای نمایش روی صفحه‌های بزرگ."
+            P2160 -> "کیفیت 2160p (4K) و بیت‌ریت حدود ۴۸ مگابیت بر ثانیه؛ بالاترین کیفیت ممکن."
         }
+
+    companion object {
+        fun fromId(id: String?): VideoQuality =
+            entries.firstOrNull { it.name == id } ?: AUTO
+
+        /** The matching quality for a chosen output height, or AUTO. */
+        fun fromHeight(height: Int?): VideoQuality {
+            if (height == null) return AUTO
+            return entries.firstOrNull { it.height == height } ?: AUTO
+        }
+    }
 }
 
 /** File format when only the soundtrack is exported. */
@@ -138,6 +157,9 @@ data class VideoEditConfig(
     val volume: Float = 1f,
     val caption: String? = null,
     val captionPosition: TextPosition = TextPosition.BOTTOM,
+    /** Free position of the caption, 0..1 from the top-left corner of the frame. */
+    val captionX: Float = 0.5f,
+    val captionY: Float = 0.85f,
     val captionScale: Float = 1f,
     val captionColor: Int = Color.WHITE,
     /** Keep only the soundtrack and throw the picture away. */
@@ -159,8 +181,15 @@ data class VideoEditConfig(
     /** A second, sticker-like text placed on the video. */
     val sticker: String? = null,
     val stickerPosition: TextPosition = TextPosition.TOP,
+    /** Free position of the sticker, 0..1 from the top-left corner. */
+    val stickerX: Float = 0.5f,
+    val stickerY: Float = 0.15f,
     val stickerScale: Float = 1.2f,
     val stickerColor: Int = Color.parseColor("#FFD54F"),
+    /** An image shown at the very start of the video, before the clip. */
+    val introImageUri: android.net.Uri? = null,
+    /** How many milliseconds the intro image stays on screen. */
+    val introDurationMs: Long = 1500L,
     /** Background music mixed over the clip's own sound. */
     val bgMusicUri: android.net.Uri? = null,
     val bgMusicVolume: Float = 0.4f,
