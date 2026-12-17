@@ -232,9 +232,9 @@ object VideoEditor {
         if (config.pitchSemitones != 0f) {
             // Shifts the pitch on its own without touching the length.
             val pitchFactor = 2.0.pow(config.pitchSemitones / 12.0).toFloat()
-            audioProcessors.add(
-                SonicAudioProcessor().setPitch(pitchFactor.coerceIn(0.25f, 4f))
-            )
+            val pitchProcessor = SonicAudioProcessor()
+            pitchProcessor.setPitch(pitchFactor.coerceIn(0.25f, 4f))
+            audioProcessors.add(pitchProcessor)
         }
 
         // A removed track has nothing to apply effects to, and passing them
@@ -276,7 +276,8 @@ object VideoEditor {
         }
 
         val sequence = EditedMediaItemSequence.Builder(items).build()
-        val builder = Composition.Builder(sequence)
+        val sequences = ArrayList<EditedMediaItemSequence>()
+        sequences.add(sequence)
         val bgMusic = config.bgMusicUri
         if (bgMusic != null) {
             // A separate, audio-only sequence laid over the main clip. The
@@ -293,8 +294,9 @@ object VideoEditor {
             val bgSequence = EditedMediaItemSequence.Builder(listOf(bgItem))
                 .setIsLooping(config.bgMusicLoop)
                 .build()
-            builder.addSequence(bgSequence)
+            sequences.add(bgSequence)
         }
+        val builder = Composition.Builder(sequences)
         if ((config.speed != 1f && !config.audioOnly) || bgMusic != null) {
             // Needed so every sequence has an audio timeline to follow when
             // one of them has no sound (or the clip itself is muted).
