@@ -210,7 +210,7 @@ fun KaraokeOverlay(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, top = 18.dp, bottom = 30.dp),
+                        .padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 30.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
