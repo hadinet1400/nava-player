@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -53,6 +54,7 @@ import ir.nava.player.ui.theme.PlayerStyle
 @Composable
 fun SettingsScreen(
     library: LibraryViewModel,
+    onOpenEditor: () -> Unit = {},
     onOpenAppearance: () -> Unit = {},
     onOpenAudio: () -> Unit = {},
     onOpenLibrary: () -> Unit = {},
@@ -148,6 +150,16 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        SettingsGroup(title = "ویرایشگر") {
+            SettingsNavRow(
+                icon = Icons.Filled.Edit,
+                title = "ویرایش آهنگ و ویدیو",
+                subtitle = "برش، ادغام، میکس، ضبط صدا، تغییر صدا و ویرایش ویدیو",
+                onClick = onOpenEditor
+            )
         }
 
         Spacer(Modifier.height(16.dp))

@@ -44,7 +44,6 @@ fun PlaylistScreen(
     player: PlayerViewModel,
     onBack: () -> Unit,
     onOpenPlayer: () -> Unit,
-    onOpenEditor: (AudioTrack) -> Unit
 ) {
     val playlists by library.playlists.collectAsState()
     val favorites by library.favorites.collectAsState()
@@ -170,7 +169,6 @@ fun PlaylistScreen(
             player = player,
             onDismiss = { optionsTrack = null },
             onOpenPlayer = onOpenPlayer,
-            onOpenEditor = onOpenEditor
         )
     }
 

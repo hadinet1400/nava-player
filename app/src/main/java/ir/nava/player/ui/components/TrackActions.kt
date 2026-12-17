@@ -64,8 +64,7 @@ fun TrackActionsHost(
     library: LibraryViewModel,
     player: PlayerViewModel,
     onDismiss: () -> Unit,
-    onOpenPlayer: () -> Unit,
-    onOpenEditor: (AudioTrack) -> Unit
+    onOpenPlayer: () -> Unit
 ) {
     val playlists by library.playlists.collectAsState()
     val favorites by library.favorites.collectAsState()
@@ -163,10 +162,6 @@ fun TrackActionsHost(
             }
             ActionRow(Icons.Filled.Tag, "ویرایش تگ (عنوان، شماره ترک…)") {
                 showTags = true
-            }
-            ActionRow(Icons.Filled.Edit, "ویرایش آهنگ") {
-                onDismiss()
-                onOpenEditor(track)
             }
             ActionRow(Icons.Filled.DriveFileMove, "انتقال به پوشه (مثلاً Music)") {
                 choosingFolder = true

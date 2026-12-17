@@ -85,7 +85,6 @@ fun PlayerOptionsSheet(
     player: PlayerViewModel,
     library: LibraryViewModel,
     onDismiss: () -> Unit,
-    onOpenEditor: (AudioTrack) -> Unit,
     onOpenSpeed: () -> Unit,
     onOpenSleep: () -> Unit,
     onOpenEq: () -> Unit,
@@ -338,9 +337,6 @@ fun PlayerOptionsSheet(
                         coverVersion++
                         message = "جلد اصلی برگشت."
                     }
-                }
-                OptionRow(Icons.Filled.ContentCut, "برش و ویرایش فایل") {
-                    onOpenEditor(track)
                 }
                 OptionRow(Icons.Filled.Share, "هم‌رسانی") {
                     shareMedia(

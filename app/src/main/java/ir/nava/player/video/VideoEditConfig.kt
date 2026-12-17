@@ -145,5 +145,22 @@ data class VideoEditConfig(
     /** File format used when [audioOnly] is on. */
     val audioFormat: AudioOnlyFormat = AudioOnlyFormat.M4A,
     /** A second clip appended to the end of the first one. */
-    val appendUri: android.net.Uri? = null
+    val appendUri: android.net.Uri? = null,
+    /** Fine colour tuning on top of the filter: lightness (-50..50). */
+    val brightness: Float = 0f,
+    /** Saturation adjustment (-100..100). */
+    val saturation: Float = 0f,
+    /** Hue rotation in degrees (-45..45). */
+    val hue: Float = 0f,
+    /** A second, sticker-like text placed on the video. */
+    val sticker: String? = null,
+    val stickerPosition: TextPosition = TextPosition.TOP,
+    val stickerScale: Float = 1.2f,
+    val stickerColor: Int = Color.parseColor("#FFD54F"),
+    /** Background music mixed over the clip's own sound. */
+    val bgMusicUri: android.net.Uri? = null,
+    val bgMusicVolume: Float = 0.4f,
+    val bgMusicLoop: Boolean = true,
+    /** Pitch shift in semitones (-12..12), independent of the clip speed. */
+    val pitchSemitones: Float = 0f
 )

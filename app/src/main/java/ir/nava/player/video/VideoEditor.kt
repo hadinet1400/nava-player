@@ -11,6 +11,7 @@ import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.OverlayEffect
@@ -38,6 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.pow
 import kotlin.coroutines.resume
 
 /** Something went wrong while exporting; [message] is already in Persian. */
@@ -68,6 +70,7 @@ object VideoEditor {
             )
         }
         colorEffect(config.filter)?.let(effects::add)
+        tuneEffect(config)?.let(effects::add)
         return effects
     }
 
@@ -217,12 +220,21 @@ object VideoEditor {
         }
 
         colorEffect(config.filter)?.let(videoEffects::add)
+        tuneEffect(config)?.let(videoEffects::add)
         captionEffect(config)?.let(videoEffects::add)
+        stickerEffect(config)?.let(videoEffects::add)
 
         if (config.mute) {
             // nothing to process; the audio track is dropped below
         } else if (config.volume != 1f) {
             audioProcessors.add(VolumeAudioProcessor(config.volume))
+        }
+        if (config.pitchSemitones != 0f) {
+            // Shifts the pitch on its own without touching the length.
+            val pitchFactor = 2.0.pow(config.pitchSemitones / 12.0).toFloat()
+            audioProcessors.add(
+                SonicAudioProcessor().setPitch(pitchFactor.coerceIn(0.25f, 4f))
+            )
         }
 
         // A removed track has nothing to apply effects to, and passing them
@@ -265,9 +277,27 @@ object VideoEditor {
 
         val sequence = EditedMediaItemSequence.Builder(items).build()
         val builder = Composition.Builder(sequence)
-        if (config.speed != 1f && !config.audioOnly) {
-            // Needed so the speed effect has an audio timeline to follow when
-            // the clip itself has no sound.
+        val bgMusic = config.bgMusicUri
+        if (bgMusic != null) {
+            // A separate, audio-only sequence laid over the main clip. The
+            // looping flag makes the track repeat until the video ends.
+            val bgItem = EditedMediaItem.Builder(MediaItem.fromUri(bgMusic))
+                .setEffects(
+                    Effects(
+                        listOf(VolumeAudioProcessor(config.bgMusicVolume.coerceIn(0f, 2f))),
+                        emptyList()
+                    )
+                )
+                .setRemoveVideo(true)
+                .build()
+            val bgSequence = EditedMediaItemSequence.Builder(listOf(bgItem))
+                .setIsLooping(config.bgMusicLoop)
+                .build()
+            builder.addSequence(bgSequence)
+        }
+        if ((config.speed != 1f && !config.audioOnly) || bgMusic != null) {
+            // Needed so every sequence has an audio timeline to follow when
+            // one of them has no sound (or the clip itself is muted).
             builder.experimentalSetForceAudioTrack(true)
         }
         return builder.build()
@@ -329,24 +359,49 @@ object VideoEditor {
             .build()
     }
 
-    private fun captionEffect(config: VideoEditConfig): Effect? {
-        val text = config.caption?.trim().orEmpty()
-        if (text.isEmpty()) return null
+    /** Brightness (lightness), saturation and hue tuning sliders. */
+    private fun tuneEffect(config: VideoEditConfig): Effect? {
+        if (config.brightness == 0f && config.saturation == 0f && config.hue == 0f) return null
+        val builder = HslAdjustment.Builder()
+        if (config.hue != 0f) builder.adjustHue(config.hue.coerceIn(-180f, 180f))
+        if (config.saturation != 0f) builder.adjustSaturation(config.saturation.coerceIn(-100f, 100f))
+        if (config.brightness != 0f) builder.adjustLightness(config.brightness.coerceIn(-100f, 100f))
+        return builder.build()
+    }
+
+    private fun textOverlay(
+        text: String,
+        color: Int,
+        position: TextPosition,
+        scale: Float
+    ): OverlayEffect {
         val styled = SpannableString(text).apply {
             setSpan(
-                ForegroundColorSpan(config.captionColor),
+                ForegroundColorSpan(color),
                 0,
                 length,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
             )
         }
         val settings = OverlaySettings.Builder()
-            .setBackgroundFrameAnchor(0f, config.captionPosition.anchorY)
+            .setBackgroundFrameAnchor(0f, position.anchorY)
             .setOverlayFrameAnchor(0f, 0f)
-            .setScale(config.captionScale, config.captionScale)
+            .setScale(scale, scale)
             .setAlphaScale(1f)
             .build()
         return OverlayEffect(listOf(TextOverlay.createStaticTextOverlay(styled, settings)))
+    }
+
+    private fun captionEffect(config: VideoEditConfig): Effect? {
+        val text = config.caption?.trim().orEmpty()
+        if (text.isEmpty()) return null
+        return textOverlay(text, config.captionColor, config.captionPosition, config.captionScale)
+    }
+
+    private fun stickerEffect(config: VideoEditConfig): Effect? {
+        val text = config.sticker?.trim().orEmpty()
+        if (text.isEmpty()) return null
+        return textOverlay(text, config.stickerColor, config.stickerPosition, config.stickerScale)
     }
 
     private fun describe(error: ExportException): String = when (error.errorCode) {

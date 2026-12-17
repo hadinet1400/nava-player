@@ -50,8 +50,11 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
@@ -411,6 +414,8 @@ private enum class Tool(val label: String, val icon: ImageVector) {
     ROTATE("چرخش", Icons.Filled.RotateRight),
     FILTER("فیلتر", Icons.Filled.Tune),
     CAPTION("متن", Icons.Filled.TextFields),
+    TUNE("رنگ‌ونور", Icons.Filled.Palette),
+    STICKER("برچسب", Icons.Filled.EmojiEmotions),
     AUDIO("صدا", Icons.Filled.VolumeUp),
     APPEND("چسباندن", Icons.Filled.PlaylistAdd)
 }
@@ -481,6 +486,19 @@ private fun VideoEditorScreen(
     var appendUri by remember { mutableStateOf<Uri?>(null) }
     var appendTitle by remember { mutableStateOf("") }
 
+    var brightness by remember { mutableFloatStateOf(0f) }
+    var saturation by remember { mutableFloatStateOf(0f) }
+    var hue by remember { mutableFloatStateOf(0f) }
+    var sticker by remember { mutableStateOf("") }
+    var stickerPosition by remember { mutableStateOf(TextPosition.TOP) }
+    var stickerScale by remember { mutableFloatStateOf(1.2f) }
+    var stickerColor by remember { mutableIntStateOf(AndroidColor.parseColor("#FFD54F")) }
+    var bgMusicUri by remember { mutableStateOf<Uri?>(null) }
+    var bgMusicTitle by remember { mutableStateOf("") }
+    var bgMusicVolume by remember { mutableFloatStateOf(0.4f) }
+    var bgMusicLoop by remember { mutableStateOf(true) }
+    var pitchSemitones by remember { mutableFloatStateOf(0f) }
+
     var activeTool by remember { mutableStateOf<Tool?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     var position by remember { mutableLongStateOf(0L) }
@@ -520,14 +538,27 @@ private fun VideoEditorScreen(
         captionColor = captionColor,
         audioOnly = audioOnly,
         audioFormat = audioFormat,
-        appendUri = appendUri
+        appendUri = appendUri,
+        brightness = brightness,
+        saturation = saturation,
+        hue = hue,
+        sticker = sticker.ifBlank { null },
+        stickerPosition = stickerPosition,
+        stickerScale = stickerScale,
+        stickerColor = stickerColor,
+        bgMusicUri = bgMusicUri,
+        bgMusicVolume = bgMusicVolume,
+        bgMusicLoop = bgMusicLoop,
+        pitchSemitones = pitchSemitones
     )
 
     val hasEdits = startFraction > 0.001f || endFraction < 0.999f || speed != 1f ||
         targetHeight != null || aspectRatio != null || rotation != 0f || flip || flipVertical ||
         filter != VideoFilter.NONE || outputFormat != VideoOutputFormat.MP4_H264 ||
         quality != VideoQuality.AUTO || audioBitrate != 0 || caption.isNotBlank() || mute ||
-        volume != 1f || audioOnly || appendUri != null
+        volume != 1f || audioOnly || appendUri != null || brightness != 0f ||
+        saturation != 0f || hue != 0f || sticker.isNotBlank() || bgMusicUri != null ||
+        pitchSemitones != 0f
 
     fun resetAll() {
         startFraction = 0f
@@ -552,6 +583,18 @@ private fun VideoEditorScreen(
         audioFormat = AudioOnlyFormat.M4A
         appendUri = null
         appendTitle = ""
+        brightness = 0f
+        saturation = 0f
+        hue = 0f
+        sticker = ""
+        stickerPosition = TextPosition.TOP
+        stickerScale = 1.2f
+        stickerColor = AndroidColor.parseColor("#FFD54F")
+        bgMusicUri = null
+        bgMusicTitle = ""
+        bgMusicVolume = 0.4f
+        bgMusicLoop = true
+        pitchSemitones = 0f
         runCatching { player.seekTo(0L) }
     }
 
@@ -564,7 +607,10 @@ private fun VideoEditorScreen(
         Tool.ROTATE -> rotation != 0f || flip || flipVertical
         Tool.FILTER -> filter != VideoFilter.NONE
         Tool.CAPTION -> caption.isNotBlank()
-        Tool.AUDIO -> mute || volume != 1f || audioOnly || audioBitrate != 0
+        Tool.TUNE -> brightness != 0f || saturation != 0f || hue != 0f
+        Tool.STICKER -> sticker.isNotBlank()
+        Tool.AUDIO -> mute || volume != 1f || audioOnly || audioBitrate != 0 ||
+            bgMusicUri != null || pitchSemitones != 0f
         Tool.APPEND -> appendUri != null
     }
 
@@ -579,6 +625,20 @@ private fun VideoEditorScreen(
             }
             appendUri = uri
             appendTitle = queryName(context, uri)
+        }
+    }
+
+    val musicPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            bgMusicUri = uri
+            bgMusicTitle = queryName(context, uri)
         }
     }
 
@@ -639,7 +699,7 @@ private fun VideoEditorScreen(
 
     // Live preview of rotation, crop and colour filters while the user
     // tweaks them. The caption itself is drawn by the preview overlay below.
-    LaunchedEffect(rotation, flip, flipVertical, filter, aspectRatio) {
+    LaunchedEffect(rotation, flip, flipVertical, filter, aspectRatio, brightness, saturation, hue) {
         runCatching {
             player.setVideoEffects(VideoEditor.previewEffects(config))
         }
@@ -769,49 +829,70 @@ private fun VideoEditorScreen(
                                     modifier = Modifier.fillMaxSize()
                                 )
 
-                                val previewText = caption.trim()
-                                if (previewText.isNotEmpty()) {
-                                    val captionAlignment = when (captionPosition) {
+                                // Caption and sticker are drawn as Compose text so
+                                // they are visible while typing; export uses the
+                                // same position, size and colour.
+                                val previewOverlays = listOf(
+                                    Triple(
+                                        caption.trim(),
+                                        Triple(captionPosition, captionScale, captionColor),
+                                        Tool.CAPTION
+                                    ),
+                                    Triple(
+                                        sticker.trim(),
+                                        Triple(stickerPosition, stickerScale, stickerColor),
+                                        Tool.STICKER
+                                    )
+                                )
+                                previewOverlays.forEach { (text, style, overlayTool) ->
+                                    val (overlayPosition, overlayScale, overlayColor) = style
+                                    val overlayAlignment = when (overlayPosition) {
                                         TextPosition.TOP -> Alignment.TopCenter
                                         TextPosition.MIDDLE -> Alignment.Center
                                         TextPosition.BOTTOM -> Alignment.BottomCenter
                                     }
-                                    val sizeDp = (frameHeight * 0.06f * captionScale)
-                                        .coerceAtMost(frameHeight * 0.30f)
-                                    val fontSize = with(LocalDensity.current) { sizeDp.toSp() }
-                                    Text(
-                                        text = previewText,
-                                        color = Color(captionColor),
-                                        fontSize = fontSize,
-                                        fontWeight = FontWeight.Bold,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 3,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            shadow = Shadow(
-                                                color = Color.Black.copy(alpha = 0.9f),
-                                                offset = Offset(0f, 2f),
-                                                blurRadius = 6f
-                                            )
-                                        ),
-                                        modifier = Modifier
-                                            .align(captionAlignment)
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 8.dp, vertical = 8.dp)
-                                    )
-                                } else if (activeTool == Tool.CAPTION) {
-                                    Text(
-                                        text = "متن شما اینجا نمایش داده می‌شود",
-                                        color = Color.White.copy(alpha = 0.65f),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .padding(10.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(Color.Black.copy(alpha = 0.45f))
-                                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
+                                    if (text.isNotEmpty()) {
+                                        val sizeDp = (frameHeight * 0.06f * overlayScale)
+                                            .coerceAtMost(frameHeight * 0.30f)
+                                        val fontSize = with(LocalDensity.current) { sizeDp.toSp() }
+                                        Text(
+                                            text = text,
+                                            color = Color(overlayColor),
+                                            fontSize = fontSize,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                shadow = Shadow(
+                                                    color = Color.Black.copy(alpha = 0.9f),
+                                                    offset = Offset(0f, 2f),
+                                                    blurRadius = 6f
+                                                )
+                                            ),
+                                            modifier = Modifier
+                                                .align(overlayAlignment)
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 8.dp, vertical = 8.dp)
+                                        )
+                                    } else if (activeTool == overlayTool) {
+                                        Text(
+                                            text = if (overlayTool == Tool.CAPTION) {
+                                                "متن شما اینجا نمایش داده می‌شود"
+                                            } else {
+                                                "برچسب شما اینجا نمایش داده می‌شود"
+                                            },
+                                            color = Color.White.copy(alpha = 0.65f),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier
+                                                .align(overlayAlignment)
+                                                .padding(10.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(Color.Black.copy(alpha = 0.45f))
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1147,6 +1228,124 @@ private fun VideoEditorScreen(
                                     Hint("متن همین حالا روی پیش‌نمایش بالا دیده می‌شود و در خروجی هم همین‌شکل چاپ می‌شود.")
                                 }
 
+                                Tool.TUNE -> {
+                                    PanelTitle("تنظیم رنگ و نور")
+                                    PanelSubtitle(
+                                        "روشنایی: ${faDigits(brightness.roundToInt().toString())}"
+                                    )
+                                    Slider(
+                                        value = brightness,
+                                        onValueChange = { brightness = it },
+                                        valueRange = -50f..50f
+                                    )
+                                    PanelSubtitle(
+                                        "اشباع رنگ: ${faDigits(saturation.roundToInt().toString())}"
+                                    )
+                                    Slider(
+                                        value = saturation,
+                                        onValueChange = { saturation = it },
+                                        valueRange = -100f..100f
+                                    )
+                                    PanelSubtitle(
+                                        "چرخش رنگ: ${faDigits(hue.roundToInt().toString())}°"
+                                    )
+                                    Slider(
+                                        value = hue,
+                                        onValueChange = { hue = it },
+                                        valueRange = -45f..45f
+                                    )
+                                    if (brightness != 0f || saturation != 0f || hue != 0f) {
+                                        Spacer(Modifier.height(4.dp))
+                                        TextButton(onClick = {
+                                            brightness = 0f
+                                            saturation = 0f
+                                            hue = 0f
+                                        }) { Text("بازگرداندن رنگ به حالت عادی") }
+                                    }
+                                    Hint("این تنظیم‌ها روی فیلتر انتخابی هم اعمال می‌شوند و از فیلتر جدایند.")
+                                }
+
+                                Tool.STICKER -> {
+                                    PanelTitle("برچسب روی ویدیو")
+                                    OutlinedTextField(
+                                        value = sticker,
+                                        onValueChange = { sticker = it.take(60) },
+                                        placeholder = { Text("مثلاً: یادگاری ✨") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        trailingIcon = {
+                                            if (sticker.isNotEmpty()) {
+                                                IconButton(onClick = { sticker = "" }) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Close,
+                                                        contentDescription = "پاک کردن برچسب"
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    PanelSubtitle("جای برچسب در تصویر")
+                                    ChipRow(
+                                        options = TextPosition.entries.map { it to it.label },
+                                        selected = stickerPosition,
+                                        onSelect = { stickerPosition = it }
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    PanelSubtitle(
+                                        "اندازهٔ برچسب: ${faDigits((stickerScale * 10).roundToInt().toString())}"
+                                    )
+                                    Slider(
+                                        value = stickerScale,
+                                        onValueChange = { stickerScale = it },
+                                        valueRange = 0.6f..4f
+                                    )
+                                    PanelSubtitle("رنگ برچسب")
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        VideoEditor.captionColors.forEach { (label, color) ->
+                                            val selected = stickerColor == color
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable { stickerColor = color }
+                                                    .padding(horizontal = 2.dp, vertical = 2.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(30.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(color))
+                                                        .border(
+                                                            width = if (selected) 3.dp else 1.dp,
+                                                            color = if (selected) {
+                                                                MaterialTheme.colorScheme.primary
+                                                            } else {
+                                                                MaterialTheme.colorScheme.outline
+                                                            },
+                                                            shape = CircleShape
+                                                        )
+                                                )
+                                                Spacer(Modifier.height(2.dp))
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (selected) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Hint("برچسب مثل یک نوشتهٔ تزئینی جدا از متن اصلی است و بالای تصویر دیده می‌شود.")
+                                }
+
                                 Tool.AUDIO -> {
                                     PanelTitle("صدا")
                                     SwitchRow(
@@ -1192,6 +1391,62 @@ private fun VideoEditorScreen(
                                                 AudioOnlyFormat.WAV ->
                                                     "صدای بدون افت کیفیت؛ حجم فایل بیشتر است."
                                             }
+                                        )
+                                    }
+
+                                    Spacer(Modifier.height(10.dp))
+                                    PanelSubtitle(
+                                        "زیر و بم صدا: ${faDigits(pitchSemitones.roundToInt().toString())} نیم‌پرده"
+                                    )
+                                    Slider(
+                                        value = pitchSemitones,
+                                        onValueChange = { pitchSemitones = it },
+                                        valueRange = -12f..12f
+                                    )
+                                    if (pitchSemitones != 0f) {
+                                        TextButton(onClick = { pitchSemitones = 0f }) {
+                                            Text("بازگرداندن صدا به حالت عادی")
+                                        }
+                                    }
+                                    Hint("صدای ضبط‌شده زیرتر یا بم‌تر می‌شود ولی سرعت و مدت ویدیو عوض نمی‌شود.")
+                                    Spacer(Modifier.height(10.dp))
+                                    PanelSubtitle("موسیقی پس‌زمینه")
+                                    Text(
+                                        text = if (bgMusicUri == null) {
+                                            "یک فایل صوتی انتخاب کن تا روی صدای ویدیو میکس شود."
+                                        } else {
+                                            "آهنگ پس‌زمینه: $bgMusicTitle"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(onClick = { musicPicker.launch(arrayOf("audio/*")) }) {
+                                            Text(if (bgMusicUri == null) "انتخاب آهنگ" else "تغییر آهنگ")
+                                        }
+                                        if (bgMusicUri != null) {
+                                            TextButton(onClick = {
+                                                bgMusicUri = null
+                                                bgMusicTitle = ""
+                                            }) { Text("حذف") }
+                                        }
+                                    }
+                                    if (bgMusicUri != null) {
+                                        Spacer(Modifier.height(4.dp))
+                                        PanelSubtitle(
+                                            "بلندی موسیقی پس‌زمینه: ${(bgMusicVolume * 100).roundToInt()}٪"
+                                        )
+                                        Slider(
+                                            value = bgMusicVolume,
+                                            onValueChange = { bgMusicVolume = it },
+                                            valueRange = 0f..1.5f
+                                        )
+                                        SwitchRow(
+                                            label = "تکرار آهنگ تا پایان ویدیو",
+                                            checked = bgMusicLoop,
+                                            icon = Icons.Filled.MusicNote,
+                                            onCheckedChange = { bgMusicLoop = it }
                                         )
                                     }
                                 }

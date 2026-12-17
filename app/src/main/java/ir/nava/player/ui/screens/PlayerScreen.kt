@@ -116,7 +116,6 @@ fun PlayerScreen(
     player: PlayerViewModel,
     library: LibraryViewModel,
     onBack: () -> Unit,
-    onOpenEditor: (AudioTrack) -> Unit,
     onOpenStyles: () -> Unit
 ) {
     val state by player.state.collectAsState()
@@ -454,16 +453,6 @@ fun PlayerScreen(
                     modifier = Modifier.weight(1f),
                     onClick = { showQueue = true }
                 )
-                PlayerAction(
-                    icon = Icons.Filled.Edit,
-                    label = "ویرایش",
-                    detail = null,
-                    active = false,
-                    enabled = currentTrack != null,
-                    skin = skin,
-                    modifier = Modifier.weight(1f),
-                    onClick = { currentTrack?.let { onOpenEditor(it) } }
-                )
             }
 
             Spacer(Modifier.height(10.dp))
@@ -717,10 +706,6 @@ fun PlayerScreen(
             player = player,
             library = library,
             onDismiss = { showMore = false },
-            onOpenEditor = { track ->
-                showMore = false
-                onOpenEditor(track)
-            },
             onOpenSpeed = {
                 showMore = false
                 showSpeed = true

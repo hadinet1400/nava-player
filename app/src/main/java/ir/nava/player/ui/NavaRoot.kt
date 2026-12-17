@@ -69,7 +69,6 @@ import ir.nava.player.ui.components.MiniPlayer
 import ir.nava.player.ui.components.MiniPlayerRestore
 import ir.nava.player.ui.components.NavaTopBar
 import ir.nava.player.ui.components.rememberPlaybackPosition
-import ir.nava.player.ui.editor.EditorActivity
 import ir.nava.player.ui.screens.BrowserScreen
 import ir.nava.player.ui.screens.HomeScreen
 import ir.nava.player.ui.screens.PlayerScreen
@@ -158,12 +157,6 @@ fun NavaRoot(
         if (hasPermission) library.refresh()
     }
 
-    val editorLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) {
-        library.refresh()
-    }
-
     LaunchedEffect(Unit) {
         if (!hasPermission) {
             permissionLauncher.launch(mediaPermissions())
@@ -172,9 +165,6 @@ fun NavaRoot(
         }
     }
 
-    val openEditor: (AudioTrack) -> Unit = { track ->
-        editorLauncher.launch(EditorActivity.intent(context, track))
-    }
 
     // Starting a video stops the music instead of playing both at once.
     val openVideo: (ir.nava.player.data.VideoItem) -> Unit = { video ->
@@ -198,7 +188,8 @@ fun NavaRoot(
 
     // The player, the style gallery and every settings sub-page have their
     // own header, so the tab bar and mini player step aside there.
-    val showChrome = route != "player" &&
+    val showChrome = route != "editor" &&
+        route != "player" &&
         route != "styles" &&
         route != "privacy" &&
         !route.startsWith("settings/")
@@ -308,7 +299,6 @@ fun NavaRoot(
                     onOpenPlaylist = { name ->
                         navController.navigate("playlist/${Uri.encode(name)}")
                     },
-                    onOpenEditor = openEditor,
                     onGoSongs = { navController.navigate("songs") },
                     onGoVideos = { navController.navigate("videos") },
                     onGoBrowser = { navController.navigate("browser") }
@@ -320,7 +310,13 @@ fun NavaRoot(
                     library = library,
                     player = player,
                     onOpenPlayer = { navController.navigate("player") { launchSingleTop = true } },
-                    onOpenEditor = openEditor
+                )
+            }
+
+            composable("editor") {
+                ir.nava.player.ui.editor.EditorHubScreen(
+                    library = library,
+                    onBack = { navController.popBackStack() }
                 )
             }
 
@@ -343,6 +339,7 @@ fun NavaRoot(
                 SettingsScreen(
                     library = library,
                     onOpenAppearance = { navController.navigate("settings/appearance") },
+                    onOpenEditor = { navController.navigate("editor") },
                     onOpenAudio = { navController.navigate("settings/audio") },
                     onOpenLibrary = { navController.navigate("settings/library") },
                     onOpenSecurity = { navController.navigate("settings/security") },
@@ -415,7 +412,6 @@ fun NavaRoot(
                     player = player,
                     onBack = { navController.popBackStack() },
                     onOpenPlayer = { navController.navigate("player") { launchSingleTop = true } },
-                    onOpenEditor = openEditor
                 )
             }
 
@@ -424,7 +420,6 @@ fun NavaRoot(
                     player = player,
                     library = library,
                     onBack = { navController.popBackStack() },
-                    onOpenEditor = openEditor,
                     onOpenStyles = {
                         navController.navigate("styles") { launchSingleTop = true }
                     }

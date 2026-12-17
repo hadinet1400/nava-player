@@ -76,7 +76,6 @@ fun HomeScreen(
     onOpenPlayer: () -> Unit,
     onOpenVideo: (VideoItem) -> Unit,
     onOpenPlaylist: (String) -> Unit,
-    onOpenEditor: (AudioTrack) -> Unit,
     onGoSongs: () -> Unit,
     onGoVideos: () -> Unit,
     onGoBrowser: () -> Unit = {}
@@ -433,7 +432,6 @@ fun HomeScreen(
             player = player,
             onDismiss = { optionsTrack = null },
             onOpenPlayer = onOpenPlayer,
-            onOpenEditor = onOpenEditor
         )
     }
 
