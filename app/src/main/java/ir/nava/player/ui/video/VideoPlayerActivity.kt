@@ -342,7 +342,8 @@ class VideoPlayerActivity : ComponentActivity() {
                             autoNext.value = value
                             store.videoAutoNext = value
                         },
-                        initialSpeed = store.videoSpeed
+                        initialSpeed = store.videoSpeed,
+                        cast = castUi.value
                     )
                 }
             }
@@ -1050,7 +1051,8 @@ private fun VideoPlayerScreen(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onAutoNext: (Boolean) -> Unit,
-    initialSpeed: Float
+    initialSpeed: Float,
+    cast: VideoPlayerActivity.CastUiState
 ) {
     val context = LocalContext.current
     val audioManager = remember {
@@ -2144,7 +2146,7 @@ private fun VideoPlayerScreen(
                 showMore = false
                 showSettings = true
             },
-            castActiveName = castUi.value.activeName,
+            castActiveName = cast.activeName,
             onCast = {
                 showMore = false
                 activity.openCastDialog()
@@ -2157,7 +2159,6 @@ private fun VideoPlayerScreen(
         )
     }
 
-    val cast = castUi.value
     if (cast.visible) {
         AlertDialog(
             onDismissRequest = { activity.dismissCastDialog() },
