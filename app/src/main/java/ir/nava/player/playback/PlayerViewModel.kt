@@ -42,6 +42,9 @@ data class PlayerUiState(
     val hasMedia: Boolean get() = mediaId != null
 }
 
+/** Saved position of a track waiting for the user's resume/restart choice. */
+data class ResumePrompt(val trackId: Long, val positionMs: Long)
+
 /**
  * Single source of truth for playback in the UI. Talks to [PlaybackService]
  * through a MediaController, so the same state drives the mini player,
@@ -61,6 +64,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _queue = MutableStateFlow<List<MediaItem>>(emptyList())
     val queue: StateFlow<List<MediaItem>> = _queue.asStateFlow()
+
+    private val _resumePrompt = MutableStateFlow<ResumePrompt?>(null)
+    val resumePrompt: StateFlow<ResumePrompt?> = _resumePrompt.asStateFlow()
 
     private val _sleepRemaining = MutableStateFlow(0)
     val sleepRemaining: StateFlow<Int> = _sleepRemaining.asStateFlow()
@@ -195,13 +201,58 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val index = startIndex.coerceIn(0, tracks.lastIndex)
         val items = tracks.map { it.toMediaItem() }
         c.setMediaItems(items, index, 0L)
-        val saved = store.positionFor(tracks[index].id)
-        if (saved > 5_000L && saved < tracks[index].durationMs - 4_000L) {
-            c.seekTo(index, saved)
+        val track = tracks[index]
+        val saved = store.positionFor(track.id)
+        val canResume = saved > 5_000L &&
+            (track.durationMs <= 0L || saved < track.durationMs - 4_000L)
+        when {
+            !canResume -> {
+                _resumePrompt.value = null
+                c.prepare()
+                c.play()
+            }
+            store.audioResumeMode == LibraryStore.RESUME_ALWAYS -> {
+                _resumePrompt.value = null
+                c.seekTo(index, saved)
+                c.prepare()
+                c.play()
+            }
+            store.audioResumeMode == LibraryStore.RESUME_RESTART -> {
+                _resumePrompt.value = null
+                c.prepare()
+                c.play()
+            }
+            else -> {
+                // Wait for the answer before making sound.
+                _resumePrompt.value = ResumePrompt(track.id, saved)
+                c.prepare()
+            }
         }
-        c.prepare()
+        store.recordPlayed(track.id)
+    }
+
+    /** Applies the user's answer to the audio resume prompt. */
+    fun resolveResume(continuePlay: Boolean, remember: Boolean) {
+        val prompt = _resumePrompt.value ?: return
+        _resumePrompt.value = null
+        if (remember) {
+            store.audioResumeMode = if (continuePlay) {
+                LibraryStore.RESUME_ALWAYS
+            } else {
+                LibraryStore.RESUME_RESTART
+            }
+        }
+        val c = controller ?: return
+        if (continuePlay) {
+            val dur = c.duration
+            val target = if (dur > 1_000L) {
+                prompt.positionMs.coerceAtMost(dur - 1_000L)
+            } else {
+                prompt.positionMs
+            }
+            c.seekTo(c.currentMediaItemIndex, target)
+        }
         c.play()
-        store.recordPlayed(tracks[index].id)
     }
 
     fun playTrack(track: AudioTrack) = playTracks(listOf(track), 0)

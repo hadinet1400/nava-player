@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import ir.nava.player.data.AudioTrack
 import ir.nava.player.data.TagWriter
 import ir.nava.player.ui.LibraryViewModel
+import ir.nava.player.ui.video.faDigits
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** What the sheet is for. */
@@ -92,22 +94,45 @@ fun TagEditorSheet(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            pending?.invoke()
+            val action = pending
+            pending = null
+            if (action != null) {
+                action.invoke()
+            } else {
+                message = "تأیید دریافت شد؛ دوباره «ذخیره» را بزن"
+            }
         } else {
             message = "اجازهٔ تغییر داده نشد"
+            pending = null
         }
-        pending = null
     }
 
+    var busy by remember { mutableStateOf(false) }
+
     fun runWrite(uris: List<android.net.Uri>, action: suspend () -> Int) {
-        val start = {
+        fun start() {
+            if (busy) return
+            busy = true
             scope.launch {
-                val changed = action()
+                message = "در حال ذخیره…"
+                var changed = runCatching { action() }.getOrDefault(0)
+                if (changed == 0) {
+                    // The write grant can take a moment to reach MediaProvider.
+                    delay(350)
+                    changed = runCatching { action() }.getOrDefault(0)
+                }
                 library.refresh()
-                message = if (changed > 0) "تگ $changed فایل به‌روز شد" else "تغییری اعمال نشد"
-                onDismiss()
+                message = if (changed > 0) {
+                    "تگ ${faDigits(changed.toString())} فایل به‌روز شد"
+                } else {
+                    "تغییری اعمال نشد؛ اگر سیستم اجازه خواست، تأییدش کن و دوباره بزن"
+                }
+                busy = false
+                if (changed > 0) {
+                    delay(1_100)
+                    onDismiss()
+                }
             }
-            Unit
         }
         if (!TagWriter.needsApproval()) {
             start()
@@ -120,10 +145,16 @@ fun TagEditorSheet(
             start()
             return
         }
-        pending = start
-        approvalLauncher.launch(
-            IntentSenderRequest.Builder(request.intentSender).build()
-        )
+        message = null
+        pending = { start() }
+        runCatching {
+            approvalLauncher.launch(
+                IntentSenderRequest.Builder(request.intentSender).build()
+            )
+        }.onFailure {
+            pending = null
+            message = "پنجرهٔ اجازهٔ سیستم باز نشد؛ دوباره تلاش کن"
+        }
     }
 
     ModalBottomSheet(

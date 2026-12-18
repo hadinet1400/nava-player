@@ -38,7 +38,12 @@ object TagWriter {
         tags.album?.let { values.put(MediaStore.Audio.Media.ALBUM, it) }
         tags.trackNumber?.let { values.put(MediaStore.Audio.Media.TRACK, it) }
         tags.year?.let { values.put(MediaStore.Audio.Media.YEAR, it) }
-        tags.genre?.let { values.put(MediaStore.Audio.Media.GENRE, it) }
+        // The GENRE column only exists from Android 11; putting it in an
+        // update on older phones makes the whole row fail, so tags would
+        // silently not be saved there.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            tags.genre?.let { values.put(MediaStore.Audio.Media.GENRE, it) }
+        }
         return values
     }
 

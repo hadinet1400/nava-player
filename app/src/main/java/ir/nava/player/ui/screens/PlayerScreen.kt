@@ -50,6 +50,8 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -57,6 +59,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -124,6 +127,7 @@ fun PlayerScreen(
     val state by player.state.collectAsState()
     val position = rememberPlaybackPosition(player, state.isPlaying, state.mediaId)
     val sleepRemaining by player.sleepRemaining.collectAsState()
+    val resumePrompt by player.resumePrompt.collectAsState()
     val favorites by library.favorites.collectAsState()
     val queue by player.queue.collectAsState()
     val styleId by library.playerStyle.collectAsState()
@@ -149,6 +153,7 @@ fun PlayerScreen(
     var showKaraoke by remember { mutableStateOf(false) }
     var showArt by remember { mutableStateOf(false) }
     var coverMessage by remember { mutableStateOf<String?>(null) }
+    var rememberResume by remember { mutableStateOf(false) }
 
     LaunchedEffect(coverMessage) {
         if (coverMessage != null) {
@@ -737,6 +742,50 @@ fun PlayerScreen(
             isPlaying = state.isPlaying,
             onTogglePlay = { player.togglePlayPause() },
             onClose = { showKaraoke = false }
+        )
+    }
+
+    resumePrompt?.let { prompt ->
+        AlertDialog(
+            onDismissRequest = { player.resolveResume(false, false) },
+            title = { Text("ادامه از آخرین لحظه؟") },
+            text = {
+                Column {
+                    Text(
+                        "این آهنگ قبلاً تا ${formatDuration(prompt.positionMs)} شنیده شده. " +
+                            "از همان‌جا ادامه بدی یا از اول شروع کنی؟"
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { rememberResume = !rememberResume }
+                            .padding(vertical = 2.dp)
+                    ) {
+                        Checkbox(
+                            checked = rememberResume,
+                            onCheckedChange = { rememberResume = it }
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "انتخابم را یادت باشه، دیگر نپرس",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { player.resolveResume(true, rememberResume) }) {
+                    Text("ادامه از ${formatDuration(prompt.positionMs)}")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { player.resolveResume(false, rememberResume) }) {
+                    Text("شروع از اول")
+                }
+            }
         )
     }
 }

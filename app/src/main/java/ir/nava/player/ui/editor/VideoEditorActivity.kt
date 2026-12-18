@@ -555,6 +555,7 @@ private fun VideoEditorScreen(
     var isPlaying by remember { mutableStateOf(false) }
     var position by remember { mutableLongStateOf(0L) }
     var videoAspect by remember { mutableFloatStateOf(16f / 9f) }
+    var videoHeight by remember { mutableIntStateOf(0) }
 
     val total = duration.coerceAtLeast(0L)
     val minLen = if (total > 0L) minOf(300L, total) else 0L
@@ -750,6 +751,7 @@ private fun VideoEditorScreen(
                 if (videoSize.width > 0 && videoSize.height > 0) {
                     val ratio = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
                     if (ratio.isFinite() && ratio > 0f) videoAspect = ratio
+                    videoHeight = videoSize.height
                 }
             }
         }
@@ -764,6 +766,7 @@ private fun VideoEditorScreen(
         if (initialSize.width > 0 && initialSize.height > 0) {
             val ratio = initialSize.width * initialSize.pixelWidthHeightRatio / initialSize.height
             if (ratio.isFinite() && ratio > 0f) videoAspect = ratio
+            videoHeight = initialSize.height
         }
         onDispose { player.removeListener(listener) }
     }
@@ -1215,6 +1218,42 @@ private fun VideoEditorScreen(
                                 }
 
                                 Tool.QUALITY -> {
+                                    PanelTitle("افزایش کیفیت (Upscale)")
+                                    val effectiveHeight = targetHeight
+                                        ?: quality.height.takeIf { it > 0 }
+                                        ?: videoHeight
+                                    val nextHeight = sizeOptions
+                                        .mapNotNull { it.first }
+                                        .filter { it > effectiveHeight }
+                                        .minOrNull()
+                                    if (nextHeight != null) {
+                                        val nextQuality = VideoQuality.fromHeight(nextHeight)
+                                        val fromLabel = if (effectiveHeight > 0) {
+                                            "${faDigits(effectiveHeight.toString())}p"
+                                        } else {
+                                            "کیفیت فعلی"
+                                        }
+                                        Button(
+                                            onClick = {
+                                                quality = nextQuality
+                                                targetHeight = nextHeight
+                                            },
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.HighQuality,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("افزایش کیفیت $fromLabel ← ${nextQuality.label}")
+                                        }
+                                        Hint("تصویر با ابعاد و بیت‌ریت بالاتر ذخیره می‌شود؛ روی گوشی و صفحه‌های بزرگ واضح‌تر دیده می‌شود، ولی جزئیات محو ساخته نمی‌شود. بالاترین حد 4K است.")
+                                    } else {
+                                        Hint("خروجی همین حالا در بالاترین کیفیت (2160p 4K) است.")
+                                    }
+
+                                    Spacer(Modifier.height(12.dp))
                                     PanelTitle("کیفیت ویدیو")
                                     ChipRow(
                                         options = VideoQuality.entries.map { it to it.label },

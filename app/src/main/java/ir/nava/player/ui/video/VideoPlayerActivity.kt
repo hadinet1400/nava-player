@@ -43,6 +43,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -69,6 +73,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Lock
@@ -85,6 +91,7 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -113,6 +120,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -138,6 +146,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
@@ -179,6 +188,8 @@ class VideoPlayerActivity : ComponentActivity() {
     internal val boostDb = mutableStateOf(0)
     internal val backgroundPlay = mutableStateOf(true)
     internal val videoSkipMs = mutableStateOf(10_000)
+    /** Saved position waiting for the user's resume/restart choice, or null. */
+    internal val resumePromptMs = mutableStateOf<Long?>(null)
 
     private var enhancer: LoudnessEnhancer? = null
     private val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -219,6 +230,10 @@ class VideoPlayerActivity : ComponentActivity() {
             .setSeekForwardIncrementMs(10_000)
             .build()
 
+        // Jumping to the nearest keyframe avoids the long decoder flush that
+        // used to make playback stutter after dragging the timeline.
+        player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+
         // Loudness boost follows whatever audio session ExoPlayer opens.
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioSessionIdChanged(
@@ -251,11 +266,21 @@ class VideoPlayerActivity : ComponentActivity() {
         buildMediaItem()
         if (videoId > 0) {
             val saved = store.positionFor(videoId)
-            if (saved > 3_000L) player.seekTo(saved)
+            val resumeAt = if (saved > 3_000L) saved else 0L
+            when {
+                resumeAt <= 0L -> player.playWhenReady = true
+                store.videoResumeMode == LibraryStore.RESUME_ALWAYS -> {
+                    player.seekTo(resumeAt)
+                    player.playWhenReady = true
+                }
+                store.videoResumeMode == LibraryStore.RESUME_RESTART -> player.playWhenReady = true
+                else -> resumePromptMs.value = resumeAt
+            }
             store.lastVideoId = videoId
+        } else {
+            player.playWhenReady = true
         }
         player.prepare()
-        player.playWhenReady = true
 
         hideSystemBars()
         applyNightMode(nightMode.value)
@@ -276,6 +301,10 @@ class VideoPlayerActivity : ComponentActivity() {
                         onSavePosition = { position ->
                             if (videoId > 0) store.savePosition(videoId, position)
                         },
+                        resumePromptMs = resumePromptMs.value,
+                        onResumeChoice = { continuePlay, remember ->
+                            chooseResume(continuePlay, remember)
+                        },
                         onTogglePip = { enterPip() }
                     )
                 }
@@ -287,6 +316,21 @@ class VideoPlayerActivity : ComponentActivity() {
                 if (playbackState == Player.STATE_READY) updatePipParams()
             }
         })
+    }
+
+    /** Applies the user's answer to the resume prompt and starts playback. */
+    internal fun chooseResume(continuePlay: Boolean, remember: Boolean) {
+        val target = resumePromptMs.value ?: 0L
+        resumePromptMs.value = null
+        if (remember) {
+            store.videoResumeMode = if (continuePlay) {
+                LibraryStore.RESUME_ALWAYS
+            } else {
+                LibraryStore.RESUME_RESTART
+            }
+        }
+        if (continuePlay && target > 0L) player.seekTo(target)
+        player.play()
     }
 
     /* ---------------- media + subtitles ---------------- */
@@ -734,6 +778,8 @@ private fun VideoPlayerScreen(
     inPip: Boolean,
     onBack: () -> Unit,
     onSavePosition: (Long) -> Unit,
+    resumePromptMs: Long?,
+    onResumeChoice: (Boolean, Boolean) -> Unit,
     onTogglePip: () -> Unit
 ) {
     val context = LocalContext.current
@@ -789,6 +835,9 @@ private fun VideoPlayerScreen(
     var subtitleOff by remember { mutableStateOf(true) }
     var rotation by remember { mutableIntStateOf(0) }
     var zoom by remember { mutableFloatStateOf(1f) }
+    var zoomOffsetX by remember { mutableFloatStateOf(0f) }
+    var zoomOffsetY by remember { mutableFloatStateOf(0f) }
+    var rememberResume by remember { mutableStateOf(false) }
     var mirrorH by remember { mutableStateOf(false) }
     var mirrorV by remember { mutableStateOf(false) }
     var abStart by remember { mutableStateOf<Long?>(null) }
@@ -1007,6 +1056,8 @@ private fun VideoPlayerScreen(
                 .graphicsLayer {
                     scaleX = zoom * if (mirrorH) -1f else 1f
                     scaleY = zoom * if (mirrorV) -1f else 1f
+                    translationX = zoomOffsetX
+                    translationY = zoomOffsetY
                     rotationZ = rotation.toFloat()
                 }
         )
@@ -1024,6 +1075,43 @@ private fun VideoPlayerScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .pointerInput(locked) {
+                        if (locked) return@pointerInput
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            var zooming = false
+                            do {
+                                val event = awaitPointerEvent()
+                                val pressed = event.changes.count { it.pressed }
+                                if (pressed >= 2) {
+                                    if (!zooming) {
+                                        zooming = true
+                                        gestureModeState.intValue = 0
+                                        dragPreviewState.value = null
+                                        seekDeltaState.intValue = 0
+                                    }
+                                    val zoomChange = event.calculateZoom()
+                                    val pan = event.calculatePan()
+                                    val next = (zoom * zoomChange).coerceIn(1f, 4f)
+                                    zoom = next
+                                    if (next <= 1.001f) {
+                                        zoomOffsetX = 0f
+                                        zoomOffsetY = 0f
+                                    } else {
+                                        val limitX = size.width * (next - 1f) / 2f
+                                        val limitY = size.height * (next - 1f) / 2f
+                                        zoomOffsetX = (zoomOffsetX + pan.x)
+                                            .coerceIn(-limitX, limitX)
+                                        zoomOffsetY = (zoomOffsetY + pan.y)
+                                            .coerceIn(-limitY, limitY)
+                                    }
+                                    event.changes.forEach { if (it.pressed) it.consume() }
+                                } else if (zooming) {
+                                    zooming = false
+                                }
+                            } while (event.changes.any { it.pressed })
+                        }
+                    }
                     .pointerInput(locked) {
                         if (locked) return@pointerInput
                         coroutineScope {
@@ -1379,6 +1467,22 @@ private fun VideoPlayerScreen(
                             )
                         }
                         CompactIconButton(
+                            icon = Icons.Filled.CameraAlt,
+                            contentDescription = "عکس از فریم",
+                            onClick = {
+                                touchControls()
+                                activity.captureFrame()
+                            }
+                        )
+                        CompactIconButton(
+                            icon = Icons.Filled.Edit,
+                            contentDescription = "ویرایش ویدیو",
+                            onClick = {
+                                touchControls()
+                                activity.openEditor()
+                            }
+                        )
+                        CompactIconButton(
                             icon = Icons.Filled.Repeat,
                             contentDescription = "تکرار A-B",
                             tint = if (abStart != null) accent else Color.White,
@@ -1480,6 +1584,51 @@ private fun VideoPlayerScreen(
         }
     }
 
+    val resumeAt = resumePromptMs
+    if (resumeAt != null && resumeAt > 0L) {
+        AlertDialog(
+            onDismissRequest = { onResumeChoice(false, false) },
+            title = { Text("ادامه از آخرین لحظه؟") },
+            text = {
+                Column {
+                    Text(
+                        "این ویدیو قبلاً تا ${formatDuration(resumeAt)} دیده شده. " +
+                            "از همان‌جا ادامه بدی یا از اول شروع کنی؟"
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { rememberResume = !rememberResume }
+                            .padding(vertical = 2.dp)
+                    ) {
+                        Checkbox(
+                            checked = rememberResume,
+                            onCheckedChange = { rememberResume = it }
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "انتخابم را یادت باشه، دیگر نپرس",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { onResumeChoice(true, rememberResume) }) {
+                    Text("ادامه از ${formatDuration(resumeAt)}")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { onResumeChoice(false, rememberResume) }) {
+                    Text("شروع از اول")
+                }
+            }
+        )
+    }
+
     if (showMore) {
         VideoPlayerMoreSheet(
             accent = accent,
@@ -1547,12 +1696,16 @@ private fun VideoPlayerScreen(
             zoom = zoom,
             onZoom = { value ->
                 zoom = value
+                zoomOffsetX = 0f
+                zoomOffsetY = 0f
                 showFeedback("بزرگ‌نمایی: ${formatSpeed(value)}")
             },
             onResetPicture = {
                 mirrorH = false
                 mirrorV = false
                 zoom = 1f
+                zoomOffsetX = 0f
+                zoomOffsetY = 0f
                 rotation = 0
                 showFeedback("تصویر بازنشانی شد")
             },
@@ -1646,7 +1799,11 @@ private fun VideoPlayerScreen(
                     items(listOf(1f, 1.25f, 1.5f, 2f)) { option ->
                         FilterChip(
                             selected = zoom == option,
-                            onClick = { zoom = option },
+                            onClick = {
+                                zoom = option
+                                zoomOffsetX = 0f
+                                zoomOffsetY = 0f
+                            },
                             label = { Text("${option}×") }
                         )
                     }

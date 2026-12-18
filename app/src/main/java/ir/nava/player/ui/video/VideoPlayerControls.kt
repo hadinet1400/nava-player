@@ -3,8 +3,8 @@ package ir.nava.player.ui.video
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -148,51 +148,32 @@ private fun NavaSeekBar(
             .fillMaxWidth()
             .height(28.dp)
             .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    val dur = durationMs.longValue
-                    if (dur <= 0L) return@detectTapGestures
+                // One continuous gesture for tap and drag: the thumb follows
+                // the finger from the first touch and never jumps back to the
+                // playback position while it is being dragged.
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (durationMs.longValue <= 0L) return@awaitEachGesture
                     val inset = 6.dp.toPx()
                     val usable = (size.width - inset * 2f).coerceAtLeast(1f)
-                    val f = ((offset.x - inset) / usable).coerceIn(0f, 1f)
-                    onSeek((f * dur).toLong())
-                }
-            }
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        val dur = durationMs.longValue
-                        if (dur > 0L) {
-                            val inset = 6.dp.toPx()
-                            val usable = (size.width - inset * 2f).coerceAtLeast(1f)
-                            scrubFraction.floatValue =
-                                ((offset.x - inset) / usable).coerceIn(0f, 1f)
-                            onScrubChanged(true)
-                        }
-                    },
-                    onHorizontalDrag = { change, _ ->
-                        if (scrubFraction.floatValue >= 0f) {
-                            change.consume()
-                            val inset = 6.dp.toPx()
-                            val usable = (size.width - inset * 2f).coerceAtLeast(1f)
-                            scrubFraction.floatValue =
-                                ((change.position.x - inset) / usable).coerceIn(0f, 1f)
-                        }
-                    },
-                    onDragEnd = {
-                        val f = scrubFraction.floatValue
-                        if (f >= 0f) {
-                            scrubFraction.floatValue = -1f
-                            onScrubChanged(false)
-                            onSeek((f * durationMs.longValue).toLong())
-                        }
-                    },
-                    onDragCancel = {
-                        if (scrubFraction.floatValue >= 0f) {
-                            scrubFraction.floatValue = -1f
-                            onScrubChanged(false)
-                        }
+                    var fraction = ((down.position.x - inset) / usable).coerceIn(0f, 1f)
+                    scrubFraction.floatValue = fraction
+                    onScrubChanged(true)
+                    down.consume()
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                            ?: event.changes.firstOrNull()
+                        if (change == null || !change.pressed) break
+                        fraction = ((change.position.x - inset) / usable).coerceIn(0f, 1f)
+                        scrubFraction.floatValue = fraction
+                        change.consume()
                     }
-                )
+                    scrubFraction.floatValue = -1f
+                    onScrubChanged(false)
+                    val dur = durationMs.longValue
+                    if (dur > 0L) onSeek((fraction * dur).toLong())
+                }
             }
     ) {
         val w = size.width
