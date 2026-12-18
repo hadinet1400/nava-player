@@ -93,6 +93,7 @@ import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -214,6 +215,18 @@ class VideoPlayerActivity : ComponentActivity() {
 
     private var enhancer: LoudnessEnhancer? = null
     private val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    // Casting to a TV on the same Wi-Fi (DLNA / UPnP).
+    internal data class CastUiState(
+        val visible: Boolean = false,
+        val busy: Boolean = false,
+        val devices: List<DlnaDevice> = emptyList(),
+        val activeName: String? = null,
+        val message: String? = null
+    )
+    internal val castUi = mutableStateOf(CastUiState())
+    private var castServer: LocalMediaServer? = null
+    private var castDevice: DlnaDevice? = null
 
     /** Progress text shown next to the AI / online subtitle buttons. */
     internal val subtitleBusy = mutableStateOf<String?>(null)
@@ -395,6 +408,8 @@ class VideoPlayerActivity : ComponentActivity() {
         if (videoId > 0) {
             runCatching { store.savePosition(videoId, player.currentPosition) }
         }
+        // The TV is showing the previous file; stop it before loading a new one.
+        if (castDevice != null) stopCast() else stopCastServer()
         queueIndex = newIndex
         val entry = queue[queueIndex]
         mediaUri = entry.uri
@@ -808,8 +823,129 @@ class VideoPlayerActivity : ComponentActivity() {
         if (videoId > 0) store.savePosition(videoId, player.currentPosition)
     }
 
+    /* ---------------- cast to TV (DLNA on the local Wi-Fi) ---------------- */
+
+    private fun startCastServer(): Int? {
+        val existing = castServer
+        if (existing != null && existing.port > 0) return existing.port
+        val server = LocalMediaServer(this, mediaUri)
+        val port = server.start() ?: return null
+        castServer = server
+        return port
+    }
+
+    private fun stopCastServer() {
+        castServer?.stop()
+        castServer = null
+    }
+
+    private fun castUrl(): String? {
+        val ip = localWifiAddress() ?: return null
+        val port = startCastServer() ?: return null
+        return "http://$ip:$port/video"
+    }
+
+    internal fun openCastDialog() {
+        castUi.value = CastUiState(
+            visible = true,
+            busy = true,
+            activeName = castDevice?.name,
+            message = null
+        )
+        workScope.launch {
+            val url = withContext(Dispatchers.IO) { castUrl() }
+            if (url == null) {
+                castUi.value = castUi.value.copy(
+                    visible = true,
+                    busy = false,
+                    message = "اتصال به Wi‑Fi لازم است تا تلویزیون پیدا شود."
+                )
+                return@launch
+            }
+            val found = DlnaCaster.discover(this@VideoPlayerActivity)
+            castUi.value = castUi.value.copy(
+                visible = true,
+                busy = false,
+                devices = found,
+                message = if (found.isEmpty()) {
+                    "تلویزیونی پیدا نشد. مطمئن شو گوشی و تلویزیون به یک Wi‑Fi وصل‌اند " +
+                        "و تلویزیون روشن است."
+                } else null
+            )
+        }
+    }
+
+    internal fun castTo(device: DlnaDevice) {
+        castUi.value = castUi.value.copy(busy = true, message = null)
+        workScope.launch {
+            val url = withContext(Dispatchers.IO) { castUrl() }
+            if (url == null) {
+                castUi.value = castUi.value.copy(
+                    busy = false,
+                    message = "اتصال به Wi‑Fi برقرار نیست."
+                )
+                return@launch
+            }
+            val ok = DlnaCaster.play(device, url, currentTitle.value.ifBlank { mediaTitle })
+            if (ok) {
+                castDevice = device
+                // The TV plays the video now; the phone's own player pauses.
+                player.pause()
+                castUi.value = castUi.value.copy(
+                    busy = false,
+                    activeName = device.name,
+                    message = "ویدیو روی «${device.name}» در حال پخش است. گوشی را روشن نگه دار."
+                )
+            } else {
+                castUi.value = castUi.value.copy(
+                    busy = false,
+                    message = "ارسال به «${device.name}» انجام نشد. تلویزیون را دوباره امتحان کن."
+                )
+            }
+        }
+    }
+
+    internal fun stopCast() {
+        val device = castDevice ?: return
+        castDevice = null
+        castUi.value = castUi.value.copy(activeName = null, message = "ارسال به تلویزیون متوقف شد.")
+        Thread {
+            runCatching { kotlinx.coroutines.runBlocking { DlnaCaster.stop(device) } }
+        }.start()
+        stopCastServer()
+    }
+
+    /** Opens the phone's own screen-cast / Smart View settings if available. */
+    internal fun openScreenCast() {
+        castUi.value = castUi.value.copy(visible = false)
+        val opened = runCatching {
+            startActivity(Intent(android.provider.Settings.ACTION_CAST_SETTINGS))
+            true
+        }.getOrDefault(false)
+        if (!opened) {
+            val fallback = runCatching {
+                startActivity(
+                    Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)
+                )
+                true
+            }.getOrDefault(false)
+            if (!fallback) Toast.makeText(this, "بازتاب صفحه در این گوشی پیدا نشد", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    internal fun dismissCastDialog() {
+        castUi.value = castUi.value.copy(visible = false)
+    }
+
     override fun onDestroy() {
         workScope.coroutineContext.cancelChildren()
+        castDevice?.let { device ->
+            Thread {
+                runCatching { kotlinx.coroutines.runBlocking { DlnaCaster.stop(device) } }
+            }.start()
+            castDevice = null
+        }
+        stopCastServer()
         enhancer?.release()
         enhancer = null
         playerView.player = null
@@ -2008,7 +2144,85 @@ private fun VideoPlayerScreen(
                 showMore = false
                 showSettings = true
             },
+            castActiveName = castUi.value.activeName,
+            onCast = {
+                showMore = false
+                activity.openCastDialog()
+            },
+            onScreenCast = {
+                showMore = false
+                activity.openScreenCast()
+            },
             onDismiss = { showMore = false }
+        )
+    }
+
+    val cast = castUi.value
+    if (cast.visible) {
+        AlertDialog(
+            onDismissRequest = { activity.dismissCastDialog() },
+            title = { Text("ارسال به تلویزیون") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (cast.activeName != null) {
+                        Text(
+                            "در حال پخش روی «${cast.activeName}»",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (cast.busy) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("در حال جست‌وجوی تلویزیون‌ها…")
+                        }
+                    }
+                    cast.devices.forEach { device ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(enabled = !cast.busy) { activity.castTo(device) }
+                                .padding(vertical = 10.dp, horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Tv,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = device.name,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (device.name == cast.activeName) {
+                                Text("✓")
+                            }
+                        }
+                    }
+                    cast.message?.let { text ->
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (cast.activeName != null) {
+                    TextButton(onClick = { activity.stopCast() }) { Text("توقف ارسال") }
+                } else {
+                    TextButton(onClick = { activity.dismissCastDialog() }) { Text("بستن") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { activity.openScreenCast() }) { Text("بازتاب صفحه") }
+            }
         )
     }
 

@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.OpenInNew
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.ScreenShare
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -91,6 +93,9 @@ internal fun VideoPlayerMoreSheet(
     onPip: () -> Unit,
     onEditor: () -> Unit,
     onOpenWith: () -> Unit,
+    castActiveName: String?,
+    onCast: () -> Unit,
+    onScreenCast: () -> Unit,
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -316,6 +321,13 @@ internal fun VideoPlayerMoreSheet(
                 ToolChip("اطلاعات ویدیو", Icons.Filled.Info, onInfo)
                 ToolChip("تصویر در تصویر", Icons.Filled.PictureInPictureAlt, onPip)
                 ToolChip("ویرایش ویدیو", Icons.Filled.Edit, onEditor)
+                ToolChip(
+                    if (castActiveName != null) "ارسال به تلویزیون (فعال: $castActiveName)"
+                    else "ارسال به تلویزیون (Wi‑Fi)",
+                    Icons.Filled.Cast,
+                    onCast
+                )
+                ToolChip("بازتاب صفحه (Smart View)", Icons.Filled.ScreenShare, onScreenCast)
                 ToolChip("باز کردن با برنامهٔ دیگر", Icons.Filled.OpenInNew, onOpenWith)
                 ToolChip("تنظیمات کامل", Icons.Filled.Settings, onOpenSettings)
             }
