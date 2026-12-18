@@ -23,8 +23,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.PlayArrow
@@ -68,6 +70,7 @@ import ir.nava.player.ui.components.VideoCard
 import ir.nava.player.ui.theme.LocalNavaGradient
 import ir.nava.player.ui.theme.LocalOnNavaGradient
 import ir.nava.player.ui.theme.NavaColors
+import ir.nava.player.ui.video.faDigits
 
 @Composable
 fun HomeScreen(
@@ -99,6 +102,12 @@ fun HomeScreen(
     var optionsVideo by remember { mutableStateOf<VideoItem?>(null) }
     var removeCandidate by remember { mutableStateOf<AudioTrack?>(null) }
     var newPlaylistName by remember { mutableStateOf("") }
+
+    // Multi-select for the "ادامه شنیدن" row so several songs can be
+    // removed from history in one go.
+    var historySelecting by remember { mutableStateOf(false) }
+    var selectedHistory by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var confirmBulkHistoryDelete by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
@@ -179,15 +188,62 @@ fun HomeScreen(
 
         if (history.isNotEmpty()) {
             item {
-                SectionHeader(
-                    title = "ادامه شنیدن",
-                    action = "پخش همه",
-                    onAction = {
-                        player.playTracks(history, 0)
-                        onOpenPlayer()
-                    },
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "ادامه شنیدن",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (historySelecting) {
+                        val selectedCount = history.count { it.id in selectedHistory }
+                        val allSelected = selectedCount == history.size
+                        TextButton(onClick = {
+                            selectedHistory = if (allSelected) emptySet() else history.map { it.id }.toSet()
+                        }) {
+                            Text(if (allSelected) "هیچ‌کدام" else "انتخاب همه")
+                        }
+                    } else {
+                        TextButton(onClick = {
+                            player.playTracks(history, 0)
+                            onOpenPlayer()
+                        }) { Text("پخش همه") }
+                    }
+                }
+            }
+            if (historySelecting) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .padding(bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "با زدن روی هر آهنگ انتخابش کن",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = {
+                            historySelecting = false
+                            selectedHistory = emptySet()
+                        }) { Text("لغو") }
+                        androidx.compose.material3.Button(
+                            onClick = { confirmBulkHistoryDelete = true },
+                            enabled = selectedHistory.isNotEmpty()
+                        ) {
+                            Text("حذف (${faDigits(selectedHistory.size.toString())})")
+                        }
+                    }
+                }
             }
             item {
                 LazyRow(
@@ -195,37 +251,73 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     itemsIndexed(history) { index, track ->
+                        val isSelected = track.id in selectedHistory
                         Column(
                             modifier = Modifier
                                 .width(124.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .combinedClickable(
                                     onClick = {
-                                        player.playTracks(history, index)
-                                        onOpenPlayer()
+                                        if (historySelecting) {
+                                            selectedHistory = if (isSelected) selectedHistory - track.id
+                                            else selectedHistory + track.id
+                                        } else {
+                                            player.playTracks(history, index)
+                                            onOpenPlayer()
+                                        }
                                     },
-                                    onLongClick = { removeCandidate = track }
+                                    onLongClick = {
+                                        if (historySelecting) {
+                                            selectedHistory = if (isSelected) selectedHistory - track.id
+                                            else selectedHistory + track.id
+                                        } else {
+                                            historySelecting = true
+                                            selectedHistory = setOf(track.id)
+                                        }
+                                    }
                                 )
                         ) {
                             Box {
                                 AlbumArt(track.artworkUri.toString(), size = 124.dp, corner = 16.dp)
-                                // One tap removes the song from this row; the
-                                // audio file itself is left untouched.
-                                Box(
-                                    modifier = Modifier
-                                        .padding(6.dp)
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.55f))
-                                        .clickable { removeCandidate = track },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Delete,
-                                        contentDescription = "حذف از ادامه شنیدن",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                                if (historySelecting) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(6.dp)
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (isSelected) MaterialTheme.colorScheme.primary
+                                                else Color.Black.copy(alpha = 0.55f)
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isSelected) Icons.Filled.CheckCircle
+                                            else Icons.Filled.RadioButtonUnchecked,
+                                            contentDescription = if (isSelected) "انتخاب شده" else "انتخاب نشده",
+                                            tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                } else {
+                                    // One tap removes the song from this row; the
+                                    // audio file itself is left untouched.
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(6.dp)
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.55f))
+                                            .clickable { removeCandidate = track },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Delete,
+                                            contentDescription = "حذف از ادامه شنیدن",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
                             }
                             Spacer(Modifier.height(8.dp))
@@ -243,6 +335,22 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                    }
+                }
+            }
+            if (!historySelecting && history.size >= 2) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = {
+                            historySelecting = true
+                            selectedHistory = emptySet()
+                        }) { Text("انتخاب چندتایی برای حذف") }
                     }
                 }
             }
@@ -459,6 +567,29 @@ fun HomeScreen(
             },
             dismissButton = {
                 TextButton(onClick = { removeCandidate = null }) { Text("انصراف") }
+            }
+        )
+    }
+
+    if (confirmBulkHistoryDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmBulkHistoryDelete = false },
+            title = { Text("حذف از ادامه شنیدن") },
+            text = {
+                Text(
+                    "«${faDigits(selectedHistory.size.toString())}» آهنگ از فهرست ادامه شنیدن پاک شود؟ خود فایل‌های آهنگ حذف نمی‌شوند."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    library.removeFromHistory(selectedHistory)
+                    confirmBulkHistoryDelete = false
+                    historySelecting = false
+                    selectedHistory = emptySet()
+                }) { Text("حذف") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmBulkHistoryDelete = false }) { Text("انصراف") }
             }
         )
     }

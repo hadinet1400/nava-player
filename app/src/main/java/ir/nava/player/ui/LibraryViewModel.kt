@@ -145,6 +145,13 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         _history.value = store.history()
     }
 
+    /** Removes several songs from the history list at once. */
+    fun removeFromHistory(trackIds: Collection<Long>) {
+        if (trackIds.isEmpty()) return
+        store.removeFromHistory(trackIds)
+        _history.value = store.history()
+    }
+
     fun setTheme(mode: Int) {
         store.themeMode = mode
         _themeMode.value = mode
