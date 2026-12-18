@@ -43,6 +43,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -89,6 +90,8 @@ import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -120,10 +123,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -175,6 +185,17 @@ class VideoPlayerActivity : ComponentActivity() {
     private var mediaTitle: String = ""
     private val inPip = mutableStateOf(false)
 
+    // Video queue: the list the user was browsing when they tapped a video.
+    private data class QueueEntry(val uri: Uri, val title: String, val id: Long)
+    private val queue = ArrayList<QueueEntry>()
+    private var queueIndex = 0
+    /** Changes every time a new queue item is loaded, so the UI can reset. */
+    internal val mediaVersion = mutableIntStateOf(0)
+    internal val currentTitle = mutableStateOf("")
+    internal val queueIndexState = mutableIntStateOf(0)
+    internal val queueSizeState = mutableIntStateOf(1)
+    internal val autoNext = mutableStateOf(true)
+
     // External subtitle state, read by the Compose UI.
     internal val subtitleUri = mutableStateOf<Uri?>(null)
     internal val subtitleCharset = mutableStateOf("UTF-8")
@@ -209,12 +230,28 @@ class VideoPlayerActivity : ComponentActivity() {
         mediaUri = Uri.parse(uriString)
         mediaTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty()
         videoId = intent.getLongExtra(EXTRA_ID, -1L)
+        val uris = intent.getStringArrayListExtra(EXTRA_QUEUE_URIS)
+        val titles = intent.getStringArrayListExtra(EXTRA_QUEUE_TITLES)
+        val ids = intent.getLongArrayExtra(EXTRA_QUEUE_IDS)
+        if (uris != null && titles != null && ids != null) {
+            for (i in 0 until minOf(uris.size, titles.size, ids.size)) {
+                queue.add(QueueEntry(Uri.parse(uris[i]), titles[i], ids[i]))
+            }
+        }
+        if (queue.isEmpty()) {
+            queue.add(QueueEntry(Uri.parse(uriString), mediaTitle, videoId))
+        }
+        queueIndex = intent.getIntExtra(EXTRA_QUEUE_INDEX, 0).coerceIn(0, queue.lastIndex)
+        mediaUri = queue[queueIndex].uri
+        mediaTitle = queue[queueIndex].title
+        videoId = queue[queueIndex].id
         store = LibraryStore(this)
 
         nightMode.value = store.nightMode
         boostDb.value = store.videoBoostDb
         backgroundPlay.value = store.backgroundPlayback
         videoSkipMs.value = store.videoSkipMs
+        autoNext.value = store.videoAutoNext
 
         player = ExoPlayer.Builder(this)
             .setRenderersFactory(ir.nava.player.playback.NavaRenderersFactory(this))
@@ -254,33 +291,7 @@ class VideoPlayerActivity : ComponentActivity() {
         }
         playerView.player = player
 
-        // Restore the subtitle the user picked last time for this video.
-        if (videoId > 0) {
-            store.subtitleFor(videoId)?.let { saved ->
-                subtitleUri.value = Uri.parse(saved)
-                subtitleCharset.value = store.subtitleCharsetFor(videoId)
-                subtitleOn.value = true
-            }
-        }
-
-        buildMediaItem()
-        if (videoId > 0) {
-            val saved = store.positionFor(videoId)
-            val resumeAt = if (saved > 3_000L) saved else 0L
-            when {
-                resumeAt <= 0L -> player.playWhenReady = true
-                store.videoResumeMode == LibraryStore.RESUME_ALWAYS -> {
-                    player.seekTo(resumeAt)
-                    player.playWhenReady = true
-                }
-                store.videoResumeMode == LibraryStore.RESUME_RESTART -> player.playWhenReady = true
-                else -> resumePromptMs.value = resumeAt
-            }
-            store.lastVideoId = videoId
-        } else {
-            player.playWhenReady = true
-        }
-        player.prepare()
+        prepareCurrent(forceStartOver = false)
 
         hideSystemBars()
         applyNightMode(nightMode.value)
@@ -295,7 +306,7 @@ class VideoPlayerActivity : ComponentActivity() {
                         activity = this,
                         player = player,
                         playerView = playerView,
-                        title = mediaTitle,
+                        title = currentTitle.value,
                         inPip = inPip.value,
                         onBack = { finish() },
                         onSavePosition = { position ->
@@ -305,7 +316,20 @@ class VideoPlayerActivity : ComponentActivity() {
                         onResumeChoice = { continuePlay, remember ->
                             chooseResume(continuePlay, remember)
                         },
-                        onTogglePip = { enterPip() }
+                        onTogglePip = { enterPip() },
+                        mediaVersion = mediaVersion.intValue,
+                        queueIndex = queueIndexState.intValue,
+                        queueSize = queueSizeState.intValue,
+                        hasNext = hasNext(),
+                        hasPrevious = hasPrevious(),
+                        autoNext = autoNext.value,
+                        onNext = { playQueueIndex(queueIndex + 1) },
+                        onPrevious = { playQueueIndex(queueIndex - 1) },
+                        onAutoNext = { value ->
+                            autoNext.value = value
+                            store.videoAutoNext = value
+                        },
+                        initialSpeed = store.videoSpeed
                     )
                 }
             }
@@ -316,6 +340,76 @@ class VideoPlayerActivity : ComponentActivity() {
                 if (playbackState == Player.STATE_READY) updatePipParams()
             }
         })
+    }
+
+    /** Loads the queue item at [queueIndex] into the player. */
+    private fun prepareCurrent(forceStartOver: Boolean) {
+        currentTitle.value = mediaTitle
+        queueIndexState.intValue = queueIndex
+        queueSizeState.intValue = queue.size
+        resumePromptMs.value = null
+
+        // Restore the subtitle the user picked last time for this video; a
+        // different video starts clean.
+        val savedSub = if (videoId > 0) store.subtitleFor(videoId) else null
+        subtitleUri.value = savedSub?.let { Uri.parse(it) }
+        subtitleCharset.value = if (videoId > 0) store.subtitleCharsetFor(videoId) else "UTF-8"
+        subtitleShift.value = 0L
+        subtitleOn.value = savedSub != null
+
+        buildMediaItem()
+        if (videoId > 0) {
+            store.lastVideoId = videoId
+            val saved = store.positionFor(videoId)
+            val resumeAt = if (saved > 3_000L) saved else 0L
+            when {
+                forceStartOver || resumeAt <= 0L -> player.playWhenReady = true
+                store.videoResumeMode == LibraryStore.RESUME_ALWAYS -> {
+                    player.seekTo(resumeAt)
+                    player.playWhenReady = true
+                }
+                store.videoResumeMode == LibraryStore.RESUME_RESTART -> player.playWhenReady = true
+                else -> {
+                    player.playWhenReady = false
+                    resumePromptMs.value = resumeAt
+                }
+            }
+        } else {
+            player.playWhenReady = true
+        }
+        player.setPlaybackSpeed(store.videoSpeed)
+        player.prepare()
+        mediaVersion.intValue++
+    }
+
+    internal fun hasNext(): Boolean = queueIndex < queue.lastIndex
+    internal fun hasPrevious(): Boolean = queueIndex > 0
+
+    /**
+     * Switches to another video in the queue. The current video's position is
+     * saved first so returning to it later resumes where the user left off.
+     * [auto] is true when the previous video simply finished.
+     */
+    internal fun playQueueIndex(newIndex: Int, auto: Boolean = false) {
+        if (newIndex !in queue.indices || newIndex == queueIndex) return
+        if (videoId > 0) {
+            runCatching { store.savePosition(videoId, player.currentPosition) }
+        }
+        queueIndex = newIndex
+        val entry = queue[queueIndex]
+        mediaUri = entry.uri
+        mediaTitle = entry.title
+        videoId = entry.id
+        prepareCurrent(forceStartOver = auto)
+    }
+
+    internal fun setPlaybackSpeed(value: Float) {
+        store.videoSpeed = value
+        player.setPlaybackSpeed(value)
+    }
+
+    internal fun playNext(auto: Boolean = false) {
+        if (hasNext()) playQueueIndex(queueIndex + 1, auto)
     }
 
     /** Applies the user's answer to the resume prompt and starts playback. */
@@ -727,12 +821,42 @@ class VideoPlayerActivity : ComponentActivity() {
         private const val EXTRA_URI = "extra_uri"
         private const val EXTRA_TITLE = "extra_title"
         private const val EXTRA_ID = "extra_id"
+        private const val EXTRA_QUEUE_URIS = "extra_queue_uris"
+        private const val EXTRA_QUEUE_TITLES = "extra_queue_titles"
+        private const val EXTRA_QUEUE_IDS = "extra_queue_ids"
+        private const val EXTRA_QUEUE_INDEX = "extra_queue_index"
+        private const val MAX_QUEUE = 200
 
-        fun intent(context: Context, video: VideoItem): Intent =
+        fun intent(
+            context: Context,
+            video: VideoItem,
+            playlist: List<VideoItem> = emptyList()
+        ): Intent =
             Intent(context, VideoPlayerActivity::class.java).apply {
                 putExtra(EXTRA_URI, video.uri.toString())
                 putExtra(EXTRA_TITLE, video.title)
                 putExtra(EXTRA_ID, video.id)
+
+                // Keep the list the user was browsing so "next video" follows
+                // the same order. Very long lists are trimmed around the
+                // current item to stay inside the Intent size limit.
+                val source = playlist.ifEmpty { listOf(video) }
+                var start = source.indexOfFirst { it.id == video.id }
+                if (start < 0) start = 0
+                val from = maxOf(0, minOf(start - MAX_QUEUE / 2, source.size - MAX_QUEUE))
+                val slice = source.subList(from, minOf(source.size, from + MAX_QUEUE))
+                val uris = ArrayList<String>(slice.size)
+                val titles = ArrayList<String>(slice.size)
+                val ids = LongArray(slice.size)
+                slice.forEachIndexed { i, item ->
+                    uris.add(item.uri.toString())
+                    titles.add(item.title)
+                    ids[i] = item.id
+                }
+                putStringArrayListExtra(EXTRA_QUEUE_URIS, uris)
+                putStringArrayListExtra(EXTRA_QUEUE_TITLES, titles)
+                putExtra(EXTRA_QUEUE_IDS, ids)
+                putExtra(EXTRA_QUEUE_INDEX, (start - from).coerceIn(0, slice.lastIndex))
             }
 
         /** Opens a direct video link from the built-in browser. */
@@ -780,7 +904,17 @@ private fun VideoPlayerScreen(
     onSavePosition: (Long) -> Unit,
     resumePromptMs: Long?,
     onResumeChoice: (Boolean, Boolean) -> Unit,
-    onTogglePip: () -> Unit
+    onTogglePip: () -> Unit,
+    mediaVersion: Int,
+    queueIndex: Int,
+    queueSize: Int,
+    hasNext: Boolean,
+    hasPrevious: Boolean,
+    autoNext: Boolean,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onAutoNext: (Boolean) -> Unit,
+    initialSpeed: Float
 ) {
     val context = LocalContext.current
     val audioManager = remember {
@@ -804,7 +938,7 @@ private fun VideoPlayerScreen(
     val bufferedState = remember { mutableLongStateOf(0L) }
     var controlsVisible by remember { mutableStateOf(true) }
     var locked by remember { mutableStateOf(false) }
-    var speed by remember { mutableFloatStateOf(1f) }
+    var speed by remember { mutableFloatStateOf(initialSpeed) }
     val currentSpeed by rememberUpdatedState(speed)
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var showSettings by remember { mutableStateOf(false) }
@@ -953,11 +1087,25 @@ private fun VideoPlayerScreen(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 buffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_ENDED) {
-                    ended = true
-                    controlsVisible = true
-                    if (sleepAtEnd.value) {
-                        sleepAtEnd.value = false
-                        showFeedback("تایمر خواب: پایان ویدیو")
+                    when {
+                        sleepAtEnd.value -> {
+                            sleepAtEnd.value = false
+                            showFeedback("تایمر خواب: پایان ویدیو")
+                            ended = true
+                            controlsVisible = true
+                        }
+                        autoNext && activity.hasNext() -> {
+                            // A tiny pause lets the last frame settle, then the
+                            // next video in the browsed list starts by itself.
+                            Handler(Looper.getMainLooper()).postDelayed(
+                                { activity.playNext(auto = true) },
+                                180
+                            )
+                        }
+                        else -> {
+                            ended = true
+                            controlsVisible = true
+                        }
                     }
                 } else if (playbackState == Player.STATE_READY) {
                     ended = false
@@ -1006,6 +1154,23 @@ private fun VideoPlayerScreen(
         }
     }
 
+    // A different video was loaded by "next" / "previous" / auto-advance.
+    LaunchedEffect(mediaVersion) {
+        buffering = false
+        playError = null
+        showOnline = false
+        showMore = false
+        showInfo = false
+        showSettings = false
+        showTracks = false
+        scrubbing = false
+        ended = false
+        positionState.longValue = 0L
+        durationState.longValue = 0L
+        bufferedState.longValue = 0L
+        controlsVisible = true
+    }
+
     LaunchedEffect(
         controlsVisible, isPlaying, locked, scrubbing,
         showSettings, showTracks, showMore, interactionTick
@@ -1044,10 +1209,61 @@ private fun VideoPlayerScreen(
         )
     }
 
+    val rootFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        // Gives the remote control (Android TV) a focus target for D-pad keys.
+        runCatching { rootFocus.requestFocus() }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .focusRequester(rootFocus)
+            .onPreviewKeyEvent { event ->
+                if (locked) return@onPreviewKeyEvent false
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (event.key) {
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                        if (!controlsVisible) {
+                            controlsVisible = true
+                            touchControls()
+                        } else {
+                            togglePlayPause()
+                        }
+                        true
+                    }
+                    Key.DirectionLeft -> {
+                        skipBy(-skipMs.toLong())
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        skipBy(skipMs.toLong())
+                        true
+                    }
+                    Key.DirectionUp, Key.DirectionDown -> {
+                        if (!controlsVisible) {
+                            controlsVisible = true
+                            touchControls()
+                        }
+                        true
+                    }
+                    Key.MediaNext -> {
+                        onNext()
+                        true
+                    }
+                    Key.MediaPrevious -> {
+                        onPrevious()
+                        true
+                    }
+                    Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> {
+                        togglePlayPause()
+                        true
+                    }
+                    else -> false
+                }
+            }
+            .focusable()
     ) {
         AndroidView(
             factory = { playerView },
@@ -1297,6 +1513,14 @@ private fun VideoPlayerScreen(
                             .weight(1f)
                             .padding(horizontal = 4.dp)
                     )
+                    if (queueSize > 1) {
+                        Text(
+                            text = "${faDigits((queueIndex + 1).toString())} از ${faDigits(queueSize.toString())}",
+                            color = Color.White.copy(alpha = 0.75f),
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                    }
                     CompactIconButton(
                         icon = Icons.Filled.ScreenRotation,
                         contentDescription = "چرخش صفحه",
@@ -1335,8 +1559,25 @@ private fun VideoPlayerScreen(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(30.dp)
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .clickable(enabled = hasPrevious) {
+                                touchControls()
+                                onPrevious()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.SkipPrevious,
+                            contentDescription = "ویدیوی قبلی",
+                            tint = Color.White.copy(alpha = if (hasPrevious) 1f else 0.3f),
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .size(46.dp)
@@ -1403,6 +1644,23 @@ private fun VideoPlayerScreen(
                             contentDescription = "جلو",
                             tint = Color.White,
                             modifier = Modifier.size(32.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .clickable(enabled = hasNext) {
+                                touchControls()
+                                onNext()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.SkipNext,
+                            contentDescription = "ویدیوی بعدی",
+                            tint = Color.White.copy(alpha = if (hasNext) 1f else 0.3f),
+                            modifier = Modifier.size(30.dp)
                         )
                     }
                 }
@@ -1655,6 +1913,23 @@ private fun VideoPlayerScreen(
                 repeatOne = value
                 showFeedback(if (value) "تکرار همین ویدیو" else "تکرار خاموش شد")
             },
+            autoNext = autoNext,
+            onAutoNext = { value ->
+                onAutoNext(value)
+                showFeedback(if (value) "ویدیوی بعدی خودکار پخش می‌شود" else "پخش خودکار خاموش شد")
+            },
+            hasNext = hasNext,
+            hasPrevious = hasPrevious,
+            onNext = {
+                showMore = false
+                onNext()
+            },
+            onPrevious = {
+                showMore = false
+                onPrevious()
+            },
+            queueIndex = queueIndex,
+            queueSize = queueSize,
             skipMs = skipMs,
             onSkipMs = { value ->
                 skipMs = value
@@ -1664,7 +1939,7 @@ private fun VideoPlayerScreen(
             speed = speed,
             onSpeed = { option ->
                 speed = option
-                player.setPlaybackSpeed(option)
+                activity.setPlaybackSpeed(option)
             },
             mirrorH = mirrorH,
             mirrorV = mirrorV,
@@ -1767,7 +2042,7 @@ private fun VideoPlayerScreen(
                             selected = speed == option,
                             onClick = {
                                 speed = option
-                                player.setPlaybackSpeed(option)
+                                activity.setPlaybackSpeed(option)
                             },
                             label = { Text("${option}×") }
                         )

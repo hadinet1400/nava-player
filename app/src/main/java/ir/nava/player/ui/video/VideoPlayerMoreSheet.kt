@@ -25,6 +25,8 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -61,6 +63,14 @@ internal fun VideoPlayerMoreSheet(
     onPickSleep: (minutes: Int, atEnd: Boolean) -> Unit,
     repeatOne: Boolean,
     onRepeatOne: (Boolean) -> Unit,
+    autoNext: Boolean,
+    onAutoNext: (Boolean) -> Unit,
+    hasNext: Boolean,
+    hasPrevious: Boolean,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    queueIndex: Int,
+    queueSize: Int,
     skipMs: Int,
     onSkipMs: (Int) -> Unit,
     speed: Float,
@@ -155,8 +165,13 @@ internal fun VideoPlayerMoreSheet(
 
             MoreDivider()
 
-            // ---------- repeat ----------
-            MoreLabel("تکرار")
+            // ---------- repeat + next video ----------
+            MoreLabel(
+                "تکرار و ویدیوی بعدی",
+                trailing = if (queueSize > 1) {
+                    "${faDigits((queueIndex + 1).toString())} از ${faDigits(queueSize.toString())}"
+                } else null
+            )
             ChipFlow {
                 MoreChip(
                     label = "بدون تکرار",
@@ -168,6 +183,26 @@ internal fun VideoPlayerMoreSheet(
                     selected = repeatOne,
                     onClick = { onRepeatOne(true) }
                 )
+                MoreChip(
+                    label = "پخش خودکار ویدیوی بعدی",
+                    selected = autoNext,
+                    onClick = { onAutoNext(!autoNext) }
+                )
+            }
+            if (queueSize > 1) {
+                Spacer(Modifier.height(8.dp))
+                ChipFlow {
+                    MoreChip(
+                        label = "ویدیوی قبلی",
+                        selected = false,
+                        onClick = onPrevious
+                    )
+                    MoreChip(
+                        label = "ویدیوی بعدی",
+                        selected = false,
+                        onClick = onNext
+                    )
+                }
             }
 
             Spacer(Modifier.height(14.dp))
@@ -275,6 +310,8 @@ internal fun VideoPlayerMoreSheet(
             // ---------- tools ----------
             MoreLabel("ابزارها")
             ChipFlow {
+                if (hasNext) ToolChip("ویدیوی بعدی", Icons.Filled.SkipNext, onNext)
+                if (hasPrevious) ToolChip("ویدیوی قبلی", Icons.Filled.SkipPrevious, onPrevious)
                 ToolChip("عکس از فریم", Icons.Filled.CameraAlt, onCapture)
                 ToolChip("اطلاعات ویدیو", Icons.Filled.Info, onInfo)
                 ToolChip("تصویر در تصویر", Icons.Filled.PictureInPictureAlt, onPip)

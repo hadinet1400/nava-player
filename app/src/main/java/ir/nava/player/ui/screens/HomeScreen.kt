@@ -77,7 +77,7 @@ fun HomeScreen(
     library: LibraryViewModel,
     player: PlayerViewModel,
     onOpenPlayer: () -> Unit,
-    onOpenVideo: (VideoItem) -> Unit,
+    onOpenVideo: (VideoItem, List<VideoItem>) -> Unit,
     onOpenPlaylist: (String) -> Unit,
     onGoSongs: () -> Unit,
     onGoVideos: () -> Unit,
@@ -448,7 +448,7 @@ fun HomeScreen(
                     items(recentVideos, key = { it.id }) { video ->
                         VideoCard(
                             video = video,
-                            onClick = { onOpenVideo(video) },
+                            onClick = { onOpenVideo(video, recentVideos) },
                             onMore = { optionsVideo = video },
                             modifier = Modifier.width(220.dp)
                         )
@@ -548,7 +548,7 @@ fun HomeScreen(
             video = video,
             library = library,
             onDismiss = { optionsVideo = null },
-            onPlay = onOpenVideo
+            onPlay = { video -> onOpenVideo(video, recentVideos) }
         )
     }
 

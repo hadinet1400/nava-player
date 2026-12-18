@@ -448,6 +448,16 @@ class LibraryStore(context: Context) {
         get() = prefs.getInt(KEY_VIDEO_SKIP, 10_000).coerceIn(2_000, 60_000)
         set(value) = prefs.edit().putInt(KEY_VIDEO_SKIP, value.coerceIn(2_000, 60_000)).apply()
 
+    /** Start the next video in the list automatically when one ends. */
+    var videoAutoNext: Boolean
+        get() = prefs.getBoolean(KEY_VIDEO_AUTO_NEXT, true)
+        set(value) = prefs.edit().putBoolean(KEY_VIDEO_AUTO_NEXT, value).apply()
+
+    /** Last chosen playback speed in the video player (1 = normal). */
+    var videoSpeed: Float
+        get() = prefs.getFloat(KEY_VIDEO_SPEED, 1f).coerceIn(0.25f, 3f)
+        set(value) = prefs.edit().putFloat(KEY_VIDEO_SPEED, value.coerceIn(0.25f, 3f)).apply()
+
     /** What to do when a video has a saved position: ask, resume or restart. */
     var videoResumeMode: Int
         get() = prefs.getInt(KEY_VIDEO_RESUME, RESUME_ASK).let {
@@ -526,6 +536,8 @@ class LibraryStore(context: Context) {
         private const val KEY_VIDEO_BOOST = "video_boost_db"
         private const val KEY_VIDEO_SKIP = "video_skip_ms"
         private const val KEY_VIDEO_RESUME = "video_resume_mode"
+        private const val KEY_VIDEO_AUTO_NEXT = "video_auto_next"
+        private const val KEY_VIDEO_SPEED = "video_speed"
         private const val KEY_AUDIO_RESUME = "audio_resume_mode"
         private const val KEY_AI_KEY = "ai_api_key"
         private const val KEY_AI_PROVIDER = "ai_provider"

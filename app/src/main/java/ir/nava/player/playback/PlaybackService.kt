@@ -8,15 +8,28 @@ import android.media.AudioManager
 import android.os.Build
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.LibraryParams
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibrarySession
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionError
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import ir.nava.player.MainActivity
 import ir.nava.player.NavaApp
 import ir.nava.player.R
+import ir.nava.player.data.AudioTrack as NavaAudioTrack
 import ir.nava.player.data.LibraryStore
+import ir.nava.player.data.MediaStoreSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -35,9 +48,10 @@ import kotlinx.coroutines.launch
  * transient focus grant, and obeying it would silence the music right when
  * the user is filming. Permanent loss (another player, a call) still pauses.
  */
-class PlaybackService : MediaSessionService() {
+@OptIn(UnstableApi::class)
+class PlaybackService : MediaLibraryService() {
 
-    private var mediaSession: MediaSession? = null
+    private var mediaSession: MediaLibrarySession? = null
     private var player: ExoPlayer? = null
     private lateinit var store: LibraryStore
     private lateinit var audioManager: AudioManager
@@ -116,7 +130,7 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        mediaSession = MediaSession.Builder(this, exo)
+        mediaSession = MediaLibrarySession.Builder(this, exo, LibraryCallback())
             .setSessionActivity(sessionActivity)
             .build()
 
@@ -244,8 +258,197 @@ class PlaybackService : MediaSessionService() {
 
     /* ---------------- session lifecycle ---------------- */
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
         mediaSession
+
+    /* ---------------- Android Auto / car browsing ---------------- */
+
+    private fun rootItem(): MediaItem = MediaItem.Builder()
+        .setMediaId(ROOT_ID)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle("نوا")
+                .setIsBrowsable(true)
+                .setIsPlayable(false)
+                .build()
+        )
+        .build()
+
+    private fun categoryItem(mediaId: String): MediaItem = MediaItem.Builder()
+        .setMediaId(mediaId)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(
+                    when (mediaId) {
+                        SONGS_ID -> "همهٔ آهنگ‌ها"
+                        FAVORITES_ID -> "علاقه‌مندی‌ها"
+                        else -> "نوا"
+                    }
+                )
+                .setIsBrowsable(true)
+                .setIsPlayable(false)
+                .build()
+        )
+        .build()
+
+    private fun toMediaItem(track: NavaAudioTrack): MediaItem = MediaItem.Builder()
+        .setMediaId("audio:${track.id}")
+        .setUri(track.uri)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(track.title)
+                .setArtist(track.artist)
+                .setAlbumTitle(track.album)
+                .setDurationMs(track.durationMs)
+                .setArtworkUri(runCatching { track.artworkUri }.getOrNull())
+                .setIsBrowsable(false)
+                .setIsPlayable(true)
+                .build()
+        )
+        .build()
+
+    /** Applies pagination shared by the library folders and voice search. */
+    private fun paged(
+        items: List<NavaAudioTrack>,
+        page: Int,
+        pageSize: Int,
+        params: LibraryParams?
+    ): LibraryResult<ImmutableList<MediaItem>> {
+        val from = (page.coerceAtLeast(0) * pageSize).coerceAtMost(items.size)
+        val slice = items.subList(from, minOf(items.size, from + pageSize.coerceAtLeast(1)))
+        val out = ArrayList<MediaItem>(slice.size)
+        slice.forEach { out.add(toMediaItem(it)) }
+        return LibraryResult.ofItemList(ImmutableList.copyOf(out), params)
+    }
+
+    private inner class LibraryCallback : MediaLibrarySession.Callback {
+
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<MediaItem>> =
+            Futures.immediateFuture(LibraryResult.ofItem(rootItem(), params))
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val item = when (mediaId) {
+                ROOT_ID, SONGS_ID, FAVORITES_ID -> categoryItem(mediaId)
+                else -> null
+            }
+            return Futures.immediateFuture(
+                if (item != null) {
+                    LibraryResult.ofItem(item, null)
+                } else {
+                    LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+                }
+            )
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            if (parentId == ROOT_ID) {
+                val children = ImmutableList.of(categoryItem(SONGS_ID), categoryItem(FAVORITES_ID))
+                return Futures.immediateFuture(LibraryResult.ofItemList(children, params))
+            }
+            if (parentId != SONGS_ID && parentId != FAVORITES_ID) {
+                return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
+            }
+            val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+            scope.launch {
+                val result = runCatching {
+                    val all = MediaStoreSource.loadAudio(this@PlaybackService)
+                    val filtered = if (parentId == FAVORITES_ID) {
+                        val favorites = store.favorites()
+                        all.filter { it.id in favorites }
+                    } else {
+                        all
+                    }
+                    paged(filtered, page, pageSize, params)
+                }
+                future.set(
+                    result.getOrElse {
+                        LibraryResult.ofError(SessionError.ERROR_UNKNOWN, params)
+                    }
+                )
+            }
+            return future
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<Void>> =
+            Futures.immediateFuture(LibraryResult.ofVoid(params))
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+            scope.launch {
+                val result = runCatching {
+                    val q = query.trim()
+                    val all = MediaStoreSource.loadAudio(this@PlaybackService)
+                    val matches = if (q.isEmpty()) emptyList() else all.filter {
+                        it.title.contains(q, ignoreCase = true) ||
+                            it.artist.contains(q, ignoreCase = true) ||
+                            it.album.contains(q, ignoreCase = true)
+                    }
+                    paged(matches, page, pageSize, params)
+                }
+                future.set(
+                    result.getOrElse {
+                        LibraryResult.ofError(SessionError.ERROR_UNKNOWN, params)
+                    }
+                )
+            }
+            return future
+        }
+
+        /** Turns a browsed item (mediaId only) into a playable item with its URI. */
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>
+        ): ListenableFuture<List<MediaItem>> {
+            val needsLookup = mediaItems.any {
+                it.localConfiguration == null && it.mediaId.startsWith("audio:")
+            }
+            if (!needsLookup) return Futures.immediateFuture(mediaItems)
+            val future = SettableFuture.create<List<MediaItem>>()
+            scope.launch {
+                val result = runCatching {
+                    val byId = MediaStoreSource.loadAudio(this@PlaybackService)
+                        .associateBy { "audio:${it.id}" }
+                    mediaItems.map { item ->
+                        if (item.localConfiguration != null) {
+                            item
+                        } else {
+                            byId[item.mediaId]?.let { toMediaItem(it) } ?: item
+                        }
+                    }
+                }
+                future.set(result.getOrElse { mediaItems })
+            }
+            return future
+        }
+    }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val current = mediaSession?.player
@@ -270,5 +473,8 @@ class PlaybackService : MediaSessionService() {
 
     private companion object {
         const val NOTIFICATION_ID = 1101
+        const val ROOT_ID = "root"
+        const val SONGS_ID = "songs"
+        const val FAVORITES_ID = "favorites"
     }
 }

@@ -47,7 +47,7 @@ import ir.nava.player.ui.video.faDigits
 @Composable
 fun VideosScreen(
     library: LibraryViewModel,
-    onOpenVideo: (VideoItem) -> Unit
+    onOpenVideo: (VideoItem, List<VideoItem>) -> Unit
 ) {
     val videos by library.videos.collectAsState()
     var folder by remember { mutableStateOf<String?>(null) }
@@ -180,7 +180,7 @@ fun VideosScreen(
                 items(filtered, key = { it.id }) { video ->
                     VideoCard(
                         video = video,
-                        onClick = { onOpenVideo(video) },
+                        onClick = { onOpenVideo(video, filtered) },
                         onMore = { optionsVideo = video }
                     )
                 }
@@ -193,7 +193,7 @@ fun VideosScreen(
             video = video,
             library = library,
             onDismiss = { optionsVideo = null },
-            onPlay = onOpenVideo
+            onPlay = { video -> onOpenVideo(video, filtered) }
         )
     }
 }
