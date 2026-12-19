@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.Lyrics
@@ -85,6 +87,16 @@ fun PrivacySettingsScreen(
                 icon = Icons.Filled.AutoAwesome,
                 title = "هوش مصنوعی اختیاری",
                 body = "ترجمه، دوبله و زیرنویس آنلاین فقط با کلید خودت کار می‌کند؛ بدون کلید هیچ‌چیز به بیرون فرستاده نمی‌شود."
+            )
+            PrivacyPoint(
+                icon = Icons.Filled.Link,
+                title = "مرورگر لینک",
+                body = "آدرس لینکی که خودت وارد می‌کنی فقط برای بررسی نوع فایل و پخش، مستقیم به همان آدرس فرستاده می‌شود. تاریخچهٔ لینک‌ها روی همین گوشی می‌ماند و چیزی به سرور نوا فرستاده نمی‌شود."
+            )
+            PrivacyPoint(
+                icon = Icons.Filled.Cast,
+                title = "ارسال به تلویزیون",
+                body = "ارسال فیلم به تلویزیون فقط روی شبکهٔ وای‌فای خانه انجام می‌شود؛ نوا برای پیدا کردن تلویزیون یک پیام محلی می‌فرستد و هیچ ارتباطی با اینترنت برقرار نمی‌کند."
             )
             PrivacyPoint(
                 icon = Icons.Filled.Widgets,

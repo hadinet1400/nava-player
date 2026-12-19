@@ -231,7 +231,7 @@ fun SettingsScreen(
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "ساخته‌شده با ❤ برای گوش دادن بهتر",
+            text = "ساخته شده با ❤️ توسط سیگنال مجازی",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth(),

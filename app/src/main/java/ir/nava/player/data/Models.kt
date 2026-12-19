@@ -61,7 +61,9 @@ enum class SortOrder(val label: String) {
 data class LinkEntry(
     val url: String,
     val title: String,
-    val kind: String
+    val kind: String,
+    val mime: String? = null,
+    val sizeBytes: Long? = null
 ) {
     val isAudio: Boolean get() = kind == KIND_AUDIO
 
@@ -82,6 +84,33 @@ data class LinkEntry(
         private val audioExtensions = setOf(
             "mp3", "m4a", "aac", "flac", "wav", "ogg", "oga", "opus", "amr", "wma", "mka", "weba"
         )
+
+        private val videoExtensions = setOf(
+            "mp4", "m4v", "mkv", "webm", "mov", "avi", "3gp", "3g2", "ts", "m2ts", "mts",
+            "flv", "mpg", "mpeg", "wmv", "ogv", "rmvb", "divx"
+        )
+
+        private val streamExtensions = setOf("m3u8", "mpd", "ism", "isml")
+
+        fun extensionOf(rawUrl: String): String {
+            val path = rawUrl.substringBefore('?').substringBefore('#').lowercase()
+            return path.substringAfterLast('.', "").takeIf { path.contains('.') }.orEmpty()
+        }
+
+        /** True when the URL path ends in an extension Nava recognises. */
+        fun hasKnownExtension(rawUrl: String): Boolean {
+            val ext = extensionOf(rawUrl)
+            return ext in audioExtensions || ext in videoExtensions || ext in streamExtensions
+        }
+
+        /** Adds https:// when someone types "example.com/song.mp3" without a scheme. */
+        fun withScheme(raw: String): String {
+            val trimmed = raw.trim()
+            if (trimmed.startsWith("http://", ignoreCase = true) ||
+                trimmed.startsWith("https://", ignoreCase = true)
+            ) return trimmed
+            return if (trimmed.isNotEmpty() && !trimmed.contains(' ')) "https://$trimmed" else trimmed
+        }
 
         fun detectKind(rawUrl: String): String {
             val path = rawUrl.substringBefore('?').substringBefore('#').lowercase()

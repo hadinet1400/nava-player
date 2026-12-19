@@ -25,8 +25,8 @@ android {
         applicationId = "ir.nava.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 37
-        versionName = "2.14.0"
+        versionCode = 38
+        versionName = "2.15.0"
         vectorDrawables { useSupportLibrary = true }
     }
 

@@ -108,6 +108,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var pendingExternal: AudioTrack? = null
+    private var pendingLink: Pair<String, String>? = null
 
     init {
         connect()
@@ -137,6 +138,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 pendingExternal?.let { track ->
                     pendingExternal = null
                     playTrack(track)
+                }
+                pendingLink?.let { (url, title) ->
+                    pendingLink = null
+                    playUrl(url, title)
                 }
             }
         }, ContextCompat.getMainExecutor(context))
@@ -259,10 +264,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Plays a direct audio link from the built-in browser. */
     fun playUrl(url: String, title: String) {
-        val c = controller ?: return
+        val c = controller
+        if (c == null) {
+            pendingLink = url to title
+            return
+        }
+        val mime = when (ir.nava.player.data.LinkEntry.detectKind(url)) {
+            ir.nava.player.data.LinkEntry.KIND_HLS -> androidx.media3.common.MimeTypes.APPLICATION_M3U8
+            ir.nava.player.data.LinkEntry.KIND_DASH -> androidx.media3.common.MimeTypes.APPLICATION_MPD
+            else -> null
+        }
         val item = MediaItem.Builder()
             .setMediaId("link:$url")
             .setUri(url)
+            .apply { if (mime != null) setMimeType(mime) }
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(title)

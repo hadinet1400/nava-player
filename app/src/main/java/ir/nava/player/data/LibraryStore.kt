@@ -157,7 +157,9 @@ class LibraryStore(context: Context) {
                 if (url.isBlank()) null else LinkEntry(
                     url = url,
                     title = obj.optString("title").ifBlank { url },
-                    kind = obj.optString("kind", LinkEntry.KIND_VIDEO)
+                    kind = obj.optString("kind", LinkEntry.KIND_VIDEO),
+                    mime = obj.optString("mime").takeIf { it.isNotBlank() },
+                    sizeBytes = obj.optLong("size", -1L).takeIf { it > 0L }
                 )
             }
         }.getOrDefault(emptyList())
@@ -174,6 +176,8 @@ class LibraryStore(context: Context) {
                     .put("url", it.url)
                     .put("title", it.title)
                     .put("kind", it.kind)
+                    .put("mime", it.mime.orEmpty())
+                    .put("size", it.sizeBytes ?: -1L)
             )
         }
         prefs.edit().putString(KEY_LINKS, array.toString()).apply()
@@ -187,6 +191,8 @@ class LibraryStore(context: Context) {
                     .put("url", it.url)
                     .put("title", it.title)
                     .put("kind", it.kind)
+                    .put("mime", it.mime.orEmpty())
+                    .put("size", it.sizeBytes ?: -1L)
             )
         }
         prefs.edit().putString(KEY_LINKS, array.toString()).apply()
