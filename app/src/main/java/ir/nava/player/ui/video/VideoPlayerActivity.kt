@@ -184,6 +184,8 @@ class VideoPlayerActivity : ComponentActivity() {
     private var videoId: Long = -1L
     private var mediaUri: Uri = Uri.EMPTY
     private var mediaTitle: String = ""
+    /** MIME type detected by the browser for a direct link (HLS, DASH, ...). */
+    private var mediaMime: String? = null
     private val inPip = mutableStateOf(false)
 
     // Video queue: the list the user was browsing when they tapped a video.
@@ -243,6 +245,7 @@ class VideoPlayerActivity : ComponentActivity() {
         mediaUri = Uri.parse(uriString)
         mediaTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty()
         videoId = intent.getLongExtra(EXTRA_ID, -1L)
+        mediaMime = intent.getStringExtra(EXTRA_MIME)
         val uris = intent.getStringArrayListExtra(EXTRA_QUEUE_URIS)
         val titles = intent.getStringArrayListExtra(EXTRA_QUEUE_TITLES)
         val ids = intent.getLongArrayExtra(EXTRA_QUEUE_IDS)
@@ -294,11 +297,13 @@ class VideoPlayerActivity : ComponentActivity() {
             }
         })
 
-        playerView = PlayerView(this).apply {
+        // TextureView (set in the layout) keeps the picture visible while the
+        // Compose layer zooms, rotates or mirrors it. A SurfaceView turned
+        // black behind that layer, which was the "black screen" bug.
+        playerView = layoutInflater.inflate(R.layout.view_video_player, null) as PlayerView
+        playerView.apply {
             useController = false
-            setShutterBackgroundColor(AndroidColor.BLACK)
             keepScreenOn = true
-            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             subtitleView?.setStyle(captionStyle(subtitleColor.value))
             subtitleView?.setFixedTextSize(TypedValue.COMPLEX_UNIT_DIP, subtitleSize.value)
         }
@@ -416,6 +421,7 @@ class VideoPlayerActivity : ComponentActivity() {
         mediaUri = entry.uri
         mediaTitle = entry.title
         videoId = entry.id
+        mediaMime = null
         prepareCurrent(forceStartOver = auto)
     }
 
@@ -449,6 +455,15 @@ class VideoPlayerActivity : ComponentActivity() {
         val builder = MediaItem.Builder()
             .setUri(mediaUri)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(mediaTitle).build())
+
+        // Tell ExoPlayer the exact stream type for links that came from the
+        // browser, so HLS/DASH links without a clear file extension still play.
+        val mime = mediaMime ?: when (ir.nava.player.data.LinkEntry.detectKind(mediaUri.toString())) {
+            ir.nava.player.data.LinkEntry.KIND_HLS -> MimeTypes.APPLICATION_M3U8
+            ir.nava.player.data.LinkEntry.KIND_DASH -> MimeTypes.APPLICATION_MPD
+            else -> null
+        }
+        if (mime != null) builder.setMimeType(mime)
 
         val external = currentSubtitleFile()
         if (external != null) {
@@ -502,6 +517,27 @@ class VideoPlayerActivity : ComponentActivity() {
             androidx.media3.common.PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
             androidx.media3.common.PlaybackException.ERROR_CODE_IO_NO_PERMISSION ->
                 "فایل پیدا نشد یا اجازهٔ خواندنش را نداریم."
+
+            androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            androidx.media3.common.PlaybackException.ERROR_CODE_IO_UNSPECIFIED ->
+                "اتصال به لینک برقرار نشد؛ اینترنت و آدرس لینک را بررسی کن."
+
+            androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ->
+                "سرور این لینک را نداد؛ ممکن است لینک منقضی یا محدود شده باشد."
+
+            androidx.media3.common.PlaybackException.ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED ->
+                "اندروید اجازهٔ پخش این لینک http را نداد؛ نسخهٔ https را امتحان کن."
+
+            androidx.media3.common.PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE ->
+                "این آدرس فایل صوتی یا ویدیویی مستقیم نیست."
+
+            androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+            androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED ->
+                "فایل پخش HLS یا DASH خراب است یا پشتیبانی نمی‌شود."
+
+            androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ->
+                "فایل خراب است یا کامل دانلود نشده."
 
             else -> "پخش این فایل با موتور داخلی ممکن نشد."
         }
@@ -958,6 +994,7 @@ class VideoPlayerActivity : ComponentActivity() {
         private const val EXTRA_URI = "extra_uri"
         private const val EXTRA_TITLE = "extra_title"
         private const val EXTRA_ID = "extra_id"
+        private const val EXTRA_MIME = "extra_mime"
         private const val EXTRA_QUEUE_URIS = "extra_queue_uris"
         private const val EXTRA_QUEUE_TITLES = "extra_queue_titles"
         private const val EXTRA_QUEUE_IDS = "extra_queue_ids"
@@ -997,11 +1034,17 @@ class VideoPlayerActivity : ComponentActivity() {
             }
 
         /** Opens a direct video link from the built-in browser. */
-        fun intentForUrl(context: Context, url: String, title: String): Intent =
+        fun intentForUrl(
+            context: Context,
+            url: String,
+            title: String,
+            mime: String? = null
+        ): Intent =
             Intent(context, VideoPlayerActivity::class.java).apply {
                 putExtra(EXTRA_URI, url)
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_ID, -1L)
+                if (mime != null) putExtra(EXTRA_MIME, mime)
             }
 
         /** Plays any video URI, used after the editor saves a new file. */
