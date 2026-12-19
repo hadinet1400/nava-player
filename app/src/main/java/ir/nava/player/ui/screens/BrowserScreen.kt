@@ -73,6 +73,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -1196,8 +1197,11 @@ private fun LinkPlaylistCard(
                         .height(42.dp)
                         .clip(RoundedCornerShape(13.dp))
                         .background(
-                            if (audioCount > 0) MaterialTheme.colorScheme.surfaceContainerHighest
-                            else LocalNavaGradient.current
+                            if (audioCount > 0) {
+                                SolidColor(MaterialTheme.colorScheme.surfaceContainerHighest)
+                            } else {
+                                LocalNavaGradient.current
+                            }
                         )
                         .clickable { onPlayVideo() },
                     contentAlignment = Alignment.Center
