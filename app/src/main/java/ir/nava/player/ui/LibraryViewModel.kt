@@ -9,8 +9,10 @@ import androidx.lifecycle.viewModelScope
 import ir.nava.player.data.AudioTrack
 import ir.nava.player.data.LibraryStore
 import ir.nava.player.data.LinkEntry
+import ir.nava.player.data.LinkPlaylist
 import ir.nava.player.data.MediaStoreSource
 import ir.nava.player.data.Playlist
+import ir.nava.player.data.SortOrder
 import ir.nava.player.data.VideoItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -63,6 +65,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val _links = MutableStateFlow(store.recentLinks())
     val links: StateFlow<List<LinkEntry>> = _links.asStateFlow()
 
+    private val _linkPlaylists = MutableStateFlow(store.linkPlaylists())
+    val linkPlaylists: StateFlow<List<LinkPlaylist>> = _linkPlaylists.asStateFlow()
+
+    private val _sortOrder = MutableStateFlow(store.trackSortOrder)
+    val sortOrder: StateFlow<SortOrder> = _sortOrder.asStateFlow()
+
     init {
         reloadUserData()
     }
@@ -91,6 +99,13 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         _playlists.value = store.playlists()
         _history.value = store.history()
         _links.value = store.recentLinks()
+        _linkPlaylists.value = store.linkPlaylists()
+        _sortOrder.value = store.trackSortOrder
+    }
+
+    fun setSortOrder(order: SortOrder) {
+        store.trackSortOrder = order
+        _sortOrder.value = order
     }
 
     fun addLink(entry: LinkEntry) {
@@ -106,6 +121,22 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun clearLinks() {
         store.clearRecentLinks()
         _links.value = store.recentLinks()
+    }
+
+    fun addLinkPlaylist(name: String, entries: List<LinkEntry>): Boolean {
+        val ok = store.addLinkPlaylist(name, entries)
+        if (ok) _linkPlaylists.value = store.linkPlaylists()
+        return ok
+    }
+
+    fun deleteLinkPlaylist(name: String) {
+        store.deleteLinkPlaylist(name)
+        _linkPlaylists.value = store.linkPlaylists()
+    }
+
+    fun removeLinkPlaylistEntry(name: String, url: String) {
+        store.removeLinkPlaylistEntry(name, url)
+        _linkPlaylists.value = store.linkPlaylists()
     }
 
     fun toggleFavorite(id: Long) {

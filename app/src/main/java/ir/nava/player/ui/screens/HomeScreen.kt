@@ -89,6 +89,7 @@ fun HomeScreen(
     val playlists by library.playlists.collectAsState()
     val loaded by library.loaded.collectAsState()
     val loading by library.loading.collectAsState()
+    val playerState by player.state.collectAsState()
 
     val historyIds by library.history.collectAsState()
 
@@ -420,6 +421,8 @@ fun HomeScreen(
                 TrackRow(
                     track = track,
                     isFavorite = true,
+                    isCurrent = playerState.mediaId == track.id.toString(),
+                    isPlaying = playerState.isPlaying,
                     onClick = {
                         player.playTracks(favTracks, index)
                         onOpenPlayer()

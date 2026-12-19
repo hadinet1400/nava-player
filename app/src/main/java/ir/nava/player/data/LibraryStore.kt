@@ -147,20 +147,32 @@ class LibraryStore(context: Context) {
 
     // ---------- direct links (browser) ----------
 
+    private fun linkToJson(entry: LinkEntry): JSONObject =
+        JSONObject()
+            .put("url", entry.url)
+            .put("title", entry.title)
+            .put("kind", entry.kind)
+            .put("mime", entry.mime.orEmpty())
+            .put("size", entry.sizeBytes ?: -1L)
+
+    private fun linkFromJson(obj: JSONObject): LinkEntry? {
+        val url = obj.optString("url")
+        if (url.isBlank()) return null
+        return LinkEntry(
+            url = url,
+            title = obj.optString("title").ifBlank { url },
+            kind = obj.optString("kind", LinkEntry.KIND_VIDEO),
+            mime = obj.optString("mime").takeIf { it.isNotBlank() },
+            sizeBytes = obj.optLong("size", -1L).takeIf { it > 0L }
+        )
+    }
+
     fun recentLinks(): List<LinkEntry> {
         val raw = prefs.getString(KEY_LINKS, null) ?: return emptyList()
         return runCatching {
             val array = JSONArray(raw)
             (0 until array.length()).mapNotNull { i ->
-                val obj = array.optJSONObject(i) ?: return@mapNotNull null
-                val url = obj.optString("url")
-                if (url.isBlank()) null else LinkEntry(
-                    url = url,
-                    title = obj.optString("title").ifBlank { url },
-                    kind = obj.optString("kind", LinkEntry.KIND_VIDEO),
-                    mime = obj.optString("mime").takeIf { it.isNotBlank() },
-                    sizeBytes = obj.optLong("size", -1L).takeIf { it > 0L }
-                )
+                array.optJSONObject(i)?.let { linkFromJson(it) }
             }
         }.getOrDefault(emptyList())
     }
@@ -170,36 +182,77 @@ class LibraryStore(context: Context) {
         list.add(0, entry)
         while (list.size > 30) list.removeAt(list.lastIndex)
         val array = JSONArray()
-        list.forEach {
-            array.put(
-                JSONObject()
-                    .put("url", it.url)
-                    .put("title", it.title)
-                    .put("kind", it.kind)
-                    .put("mime", it.mime.orEmpty())
-                    .put("size", it.sizeBytes ?: -1L)
-            )
-        }
+        list.forEach { array.put(linkToJson(it)) }
         prefs.edit().putString(KEY_LINKS, array.toString()).apply()
     }
 
     fun removeRecentLink(url: String) {
         val array = JSONArray()
-        recentLinks().filterNot { it.url == url }.forEach {
-            array.put(
-                JSONObject()
-                    .put("url", it.url)
-                    .put("title", it.title)
-                    .put("kind", it.kind)
-                    .put("mime", it.mime.orEmpty())
-                    .put("size", it.sizeBytes ?: -1L)
-            )
-        }
+        recentLinks().filterNot { it.url == url }.forEach { array.put(linkToJson(it)) }
         prefs.edit().putString(KEY_LINKS, array.toString()).apply()
     }
 
     fun clearRecentLinks() {
         prefs.edit().putString(KEY_LINKS, "[]").apply()
+    }
+
+    // ---------- saved link playlists ----------
+
+    fun linkPlaylists(): List<LinkPlaylist> {
+        val raw = prefs.getString(KEY_LINK_PLAYLISTS, null) ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { i ->
+                val obj = array.optJSONObject(i) ?: return@mapNotNull null
+                val name = obj.optString("name").trim()
+                if (name.isBlank()) return@mapNotNull null
+                val entriesArray = obj.optJSONArray("entries") ?: JSONArray()
+                val entries = (0 until entriesArray.length()).mapNotNull { j ->
+                    entriesArray.optJSONObject(j)?.let { linkFromJson(it) }
+                }
+                LinkPlaylist(name, entries)
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveLinkPlaylists(list: List<LinkPlaylist>) {
+        val array = JSONArray()
+        list.forEach { playlist ->
+            val entries = JSONArray()
+            playlist.entries.forEach { entries.put(linkToJson(it)) }
+            array.put(JSONObject().put("name", playlist.name).put("entries", entries))
+        }
+        prefs.edit().putString(KEY_LINK_PLAYLISTS, array.toString()).apply()
+    }
+
+    /** Creates a link playlist, or appends to the one that already has this name. */
+    fun addLinkPlaylist(name: String, entries: List<LinkEntry>): Boolean {
+        val clean = name.trim()
+        if (clean.isEmpty() || entries.isEmpty()) return false
+        val list = linkPlaylists().toMutableList()
+        val index = list.indexOfFirst { it.name == clean }
+        if (index >= 0) {
+            val current = list[index]
+            val merged = (current.entries + entries).distinctBy { it.url }
+            list[index] = current.copy(entries = merged)
+        } else {
+            list.add(LinkPlaylist(clean, entries.distinctBy { it.url }))
+        }
+        saveLinkPlaylists(list)
+        return true
+    }
+
+    fun deleteLinkPlaylist(name: String) {
+        saveLinkPlaylists(linkPlaylists().filterNot { it.name == name })
+    }
+
+    fun removeLinkPlaylistEntry(name: String, url: String) {
+        val list = linkPlaylists().map { playlist ->
+            if (playlist.name == name) {
+                playlist.copy(entries = playlist.entries.filterNot { it.url == url })
+            } else playlist
+        }.filterNot { it.entries.isEmpty() }
+        saveLinkPlaylists(list)
     }
 
     // ---------- custom artwork ----------
@@ -266,6 +319,13 @@ class LibraryStore(context: Context) {
     }
 
     // ---------- preferences ----------
+
+    /** Last sort chosen in the song list; kept until the user changes it. */
+    var trackSortOrder: SortOrder
+        get() = runCatching {
+            SortOrder.valueOf(prefs.getString(KEY_SORT, SortOrder.TITLE.name).orEmpty())
+        }.getOrDefault(SortOrder.TITLE)
+        set(value) = prefs.edit().putString(KEY_SORT, value.name).apply()
 
     var themeMode: Int
         get() = prefs.getInt(KEY_THEME, THEME_SYSTEM)
@@ -530,6 +590,8 @@ class LibraryStore(context: Context) {
         private const val KEY_SLEEP = "sleep_minutes"
         private const val KEY_LAST_VIDEO = "last_video"
         private const val KEY_LINKS = "recent_links"
+        private const val KEY_LINK_PLAYLISTS = "link_playlists"
+        private const val KEY_SORT = "track_sort_order"
         private const val KEY_HIDDEN = "hidden_tracks"
         private const val KEY_LAST_TITLE = "last_title"
         private const val KEY_LAST_ARTIST = "last_artist"

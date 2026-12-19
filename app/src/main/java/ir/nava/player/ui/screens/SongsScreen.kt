@@ -76,8 +76,9 @@ fun SongsScreen(
 ) {
     val tracks by library.tracks.collectAsState()
     val favorites by library.favorites.collectAsState()
+    val sort by library.sortOrder.collectAsState()
+    val playerState by player.state.collectAsState()
     var query by remember { mutableStateOf("") }
-    var sort by remember { mutableStateOf(SortOrder.TITLE) }
     var sortMenu by remember { mutableStateOf(false) }
     var optionsTrack by remember { mutableStateOf<AudioTrack?>(null) }
     var tab by remember { mutableStateOf(LibraryTab.ALL) }
@@ -286,7 +287,7 @@ fun SongsScreen(
                     DropdownMenuItem(
                         text = { Text(order.label) },
                         onClick = {
-                            sort = order
+                            library.setSortOrder(order)
                             sortMenu = false
                         }
                     )
@@ -346,6 +347,8 @@ fun SongsScreen(
                         isFavorite = favorites.contains(track.id),
                         selectionMode = selecting,
                         selected = selectedIds.contains(track.id),
+                        isCurrent = playerState.mediaId == track.id.toString(),
+                        isPlaying = playerState.isPlaying,
                         onClick = {
                             if (selecting) {
                                 selectedIds = if (selectedIds.contains(track.id)) {

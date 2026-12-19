@@ -11,7 +11,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -107,6 +113,64 @@ fun AlbumArt(
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+/**
+ * Small three-bar equalizer that bounces while [playing] is true and sits
+ * still when paused. Used next to the track that is currently playing.
+ */
+@Composable
+fun NowPlayingBars(
+    playing: Boolean,
+    tint: Color = MaterialTheme.colorScheme.primary,
+    modifier: Modifier = Modifier
+) {
+    if (!playing) {
+        Row(
+            modifier = modifier.height(13.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            listOf(5f, 9f, 7f).forEach { heightDp ->
+                Box(
+                    modifier = Modifier
+                        .width(2.5.dp)
+                        .height(heightDp.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(tint.copy(alpha = 0.65f))
+                )
+            }
+        }
+        return
+    }
+    val transition = rememberInfiniteTransition(label = "nowPlayingBars")
+    Row(
+        modifier = modifier.height(13.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        repeat(3) { index ->
+            val fraction by transition.animateFloat(
+                initialValue = 0.28f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(
+                        durationMillis = 360 + index * 150,
+                        easing = FastOutSlowInEasing
+                    ),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "bar$index"
+            )
+            Box(
+                modifier = Modifier
+                    .width(2.5.dp)
+                    .height((13f * fraction).dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(tint)
             )
         }
     }
@@ -221,7 +285,9 @@ fun TrackRow(
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
     selectionMode: Boolean = false,
-    selected: Boolean = false
+    selected: Boolean = false,
+    isCurrent: Boolean = false,
+    isPlaying: Boolean = false
 ) {
     Row(
         modifier = modifier
@@ -256,13 +322,22 @@ fun TrackRow(
         AlbumArt(artworkUri = track.artworkUri.toString(), size = 52.dp, corner = 12.dp)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = track.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (isCurrent) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (isCurrent) {
+                    Spacer(Modifier.width(6.dp))
+                    NowPlayingBars(playing = isPlaying)
+                }
+            }
             Spacer(Modifier.height(2.dp))
             Text(
                 text = if (isFavorite) "★ ${track.artist}" else track.artist,

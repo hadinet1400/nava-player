@@ -102,6 +102,7 @@ import ir.nava.player.ui.components.DjLightsLayer
 import ir.nava.player.ui.components.EqualizerPanel
 import ir.nava.player.ui.components.PlayerCoverArt
 import ir.nava.player.ui.components.KaraokeOverlay
+import ir.nava.player.ui.components.NowPlayingBars
 import ir.nava.player.ui.components.PlayerLyricsSection
 import ir.nava.player.ui.components.PlayerOptionsSheet
 import ir.nava.player.ui.components.SheetOptionRow
@@ -670,27 +671,44 @@ fun PlayerScreen(
                 LazyColumn(modifier = Modifier.height(420.dp)) {
                     itemsIndexed(queue) { index, item ->
                         val metadata = item.mediaMetadata
+                        val isCurrentItem = state.mediaId != null && item.mediaId == state.mediaId
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (isCurrentItem) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent
+                                )
                                 .clickable {
                                     player.playQueueItem(index)
                                     showQueue = false
                                 }
-                                .padding(vertical = 10.dp, horizontal = 4.dp),
+                                .padding(vertical = 10.dp, horizontal = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "${index + 1}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (isCurrentItem) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.width(24.dp)
                             )
+                            if (isCurrentItem) {
+                                NowPlayingBars(
+                                    playing = state.isPlaying,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(end = 8.dp)
+                                )
+                            }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = metadata?.title?.toString().orEmpty(),
                                     style = MaterialTheme.typography.titleSmall,
+                                    color = if (isCurrentItem) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = if (isCurrentItem) FontWeight.Bold
+                                    else FontWeight.Normal,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )

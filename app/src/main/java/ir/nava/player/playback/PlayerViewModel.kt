@@ -14,6 +14,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import ir.nava.player.data.AudioTrack
 import ir.nava.player.data.LibraryStore
+import ir.nava.player.data.LinkEntry
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -108,7 +109,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var pendingExternal: AudioTrack? = null
-    private var pendingLink: Pair<String, String>? = null
+    private var pendingUrls: Pair<List<LinkEntry>, Int>? = null
 
     init {
         connect()
@@ -139,9 +140,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     pendingExternal = null
                     playTrack(track)
                 }
-                pendingLink?.let { (url, title) ->
-                    pendingLink = null
-                    playUrl(url, title)
+                pendingUrls?.let { (entries, startIndex) ->
+                    pendingUrls = null
+                    playUrls(entries, startIndex)
                 }
             }
         }, ContextCompat.getMainExecutor(context))
@@ -264,32 +265,63 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Plays a direct audio link from the built-in browser. */
     fun playUrl(url: String, title: String) {
+        val kind = LinkEntry.detectKind(url)
+        playUrls(
+            listOf(
+                LinkEntry(
+                    url = url,
+                    title = title.ifBlank { LinkEntry.titleFor(url) },
+                    kind = kind,
+                    mime = mimeForKind(kind)
+                )
+            ),
+            0
+        )
+    }
+
+    /**
+     * Plays several internet links back-to-back in the normal music queue.
+     * Next/previous, shuffle, repeat and the notification all keep working
+     * because the links are ordinary MediaItems in the background service.
+     */
+    fun playUrls(entries: List<LinkEntry>, startIndex: Int = 0) {
+        if (entries.isEmpty()) return
         val c = controller
         if (c == null) {
-            pendingLink = url to title
+            pendingUrls = entries to startIndex
             return
         }
-        val mime = when (ir.nava.player.data.LinkEntry.detectKind(url)) {
-            ir.nava.player.data.LinkEntry.KIND_HLS -> androidx.media3.common.MimeTypes.APPLICATION_M3U8
-            ir.nava.player.data.LinkEntry.KIND_DASH -> androidx.media3.common.MimeTypes.APPLICATION_MPD
-            else -> null
+        val index = startIndex.coerceIn(0, entries.lastIndex)
+        c.setMediaItems(entries.map { it.toLinkMediaItem() }, index, 0L)
+        c.prepare()
+        c.play()
+    }
+
+    private fun mimeForKind(kind: String): String? = when (kind) {
+        LinkEntry.KIND_HLS -> androidx.media3.common.MimeTypes.APPLICATION_M3U8
+        LinkEntry.KIND_DASH -> androidx.media3.common.MimeTypes.APPLICATION_MPD
+        else -> null
+    }
+
+    private fun LinkEntry.toLinkMediaItem(): MediaItem {
+        val mimeType = when (kind) {
+            LinkEntry.KIND_HLS -> androidx.media3.common.MimeTypes.APPLICATION_M3U8
+            LinkEntry.KIND_DASH -> androidx.media3.common.MimeTypes.APPLICATION_MPD
+            else -> mime?.takeIf { it.isNotBlank() }
         }
-        val item = MediaItem.Builder()
+        return MediaItem.Builder()
             .setMediaId("link:$url")
             .setUri(url)
-            .apply { if (mime != null) setMimeType(mime) }
+            .apply { if (mimeType != null) setMimeType(mimeType) }
             .setMediaMetadata(
                 MediaMetadata.Builder()
-                    .setTitle(title)
+                    .setTitle(title.ifBlank { LinkEntry.titleFor(url) })
                     .setArtist("پخش از لینک")
                     .setIsBrowsable(false)
                     .setIsPlayable(true)
                     .build()
             )
             .build()
-        c.setMediaItems(listOf(item), 0, 0L)
-        c.prepare()
-        c.play()
     }
 
     fun playNext(track: AudioTrack) {

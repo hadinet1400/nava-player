@@ -164,6 +164,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import ir.nava.player.data.LibraryStore
+import ir.nava.player.data.LinkEntry
 import ir.nava.player.data.VideoItem
 import ir.nava.player.security.AppLock
 import ir.nava.player.ui.theme.NavaTheme
@@ -190,7 +191,12 @@ class VideoPlayerActivity : ComponentActivity() {
     private val inPip = mutableStateOf(false)
 
     // Video queue: the list the user was browsing when they tapped a video.
-    private data class QueueEntry(val uri: Uri, val title: String, val id: Long)
+    private data class QueueEntry(
+        val uri: Uri,
+        val title: String,
+        val id: Long,
+        val mime: String? = null
+    )
     private val queue = ArrayList<QueueEntry>()
     private var queueIndex = 0
     /** Changes every time a new queue item is loaded, so the UI can reset. */
@@ -250,18 +256,27 @@ class VideoPlayerActivity : ComponentActivity() {
         val uris = intent.getStringArrayListExtra(EXTRA_QUEUE_URIS)
         val titles = intent.getStringArrayListExtra(EXTRA_QUEUE_TITLES)
         val ids = intent.getLongArrayExtra(EXTRA_QUEUE_IDS)
+        val mimes = intent.getStringArrayListExtra(EXTRA_QUEUE_MIMES)
         if (uris != null && titles != null && ids != null) {
             for (i in 0 until minOf(uris.size, titles.size, ids.size)) {
-                queue.add(QueueEntry(Uri.parse(uris[i]), titles[i], ids[i]))
+                queue.add(
+                    QueueEntry(
+                        uri = Uri.parse(uris[i]),
+                        title = titles[i],
+                        id = ids[i],
+                        mime = mimes?.getOrNull(i)?.takeIf { it.isNotBlank() }
+                    )
+                )
             }
         }
         if (queue.isEmpty()) {
-            queue.add(QueueEntry(Uri.parse(uriString), mediaTitle, videoId))
+            queue.add(QueueEntry(Uri.parse(uriString), mediaTitle, videoId, mediaMime))
         }
         queueIndex = intent.getIntExtra(EXTRA_QUEUE_INDEX, 0).coerceIn(0, queue.lastIndex)
         mediaUri = queue[queueIndex].uri
         mediaTitle = queue[queueIndex].title
         videoId = queue[queueIndex].id
+        mediaMime = queue[queueIndex].mime
         store = LibraryStore(this)
 
         nightMode.value = store.nightMode
@@ -422,7 +437,7 @@ class VideoPlayerActivity : ComponentActivity() {
         mediaUri = entry.uri
         mediaTitle = entry.title
         videoId = entry.id
-        mediaMime = null
+        mediaMime = entry.mime
         prepareCurrent(forceStartOver = auto)
     }
 
@@ -999,6 +1014,7 @@ class VideoPlayerActivity : ComponentActivity() {
         private const val EXTRA_QUEUE_URIS = "extra_queue_uris"
         private const val EXTRA_QUEUE_TITLES = "extra_queue_titles"
         private const val EXTRA_QUEUE_IDS = "extra_queue_ids"
+        private const val EXTRA_QUEUE_MIMES = "extra_queue_mimes"
         private const val EXTRA_QUEUE_INDEX = "extra_queue_index"
         private const val MAX_QUEUE = 200
 
@@ -1047,6 +1063,44 @@ class VideoPlayerActivity : ComponentActivity() {
                 putExtra(EXTRA_ID, -1L)
                 if (mime != null) putExtra(EXTRA_MIME, mime)
             }
+
+        /**
+         * Opens a list of internet video links in the normal video player.
+         * They play back-to-back with the same next/previous and auto-next
+         * controls as videos from the phone.
+         */
+        fun intentForUrls(
+            context: Context,
+            entries: List<LinkEntry>,
+            startIndex: Int = 0
+        ): Intent {
+            if (entries.isEmpty()) return intentForUrl(context, "", "")
+            val safeStart = startIndex.coerceIn(0, entries.lastIndex)
+            val from = maxOf(0, minOf(safeStart - MAX_QUEUE / 2, entries.size - MAX_QUEUE))
+            val slice = entries.subList(from, minOf(entries.size, from + MAX_QUEUE))
+            val uris = ArrayList<String>(slice.size)
+            val titles = ArrayList<String>(slice.size)
+            val mimes = ArrayList<String>(slice.size)
+            val ids = LongArray(slice.size)
+            slice.forEachIndexed { i, entry ->
+                uris.add(entry.url)
+                titles.add(entry.title.ifBlank { LinkEntry.titleFor(entry.url) })
+                mimes.add(entry.mime.orEmpty())
+                ids[i] = -1L
+            }
+            val index = (safeStart - from).coerceIn(0, slice.lastIndex)
+            return Intent(context, VideoPlayerActivity::class.java).apply {
+                putExtra(EXTRA_URI, uris[index])
+                putExtra(EXTRA_TITLE, titles[index])
+                putExtra(EXTRA_ID, -1L)
+                mimes[index].takeIf { it.isNotBlank() }?.let { putExtra(EXTRA_MIME, it) }
+                putStringArrayListExtra(EXTRA_QUEUE_URIS, uris)
+                putStringArrayListExtra(EXTRA_QUEUE_TITLES, titles)
+                putStringArrayListExtra(EXTRA_QUEUE_MIMES, mimes)
+                putExtra(EXTRA_QUEUE_IDS, ids)
+                putExtra(EXTRA_QUEUE_INDEX, index)
+            }
+        }
 
         /** Plays any video URI, used after the editor saves a new file. */
         fun intentForUri(context: Context, uri: android.net.Uri, title: String): Intent =

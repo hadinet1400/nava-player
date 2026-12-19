@@ -2,8 +2,6 @@ package ir.nava.player.ui.screens
 
 import android.content.Intent
 import android.net.Uri
-import android.view.LayoutInflater
-import ir.nava.player.R
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -24,7 +22,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,23 +38,15 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.OpenInBrowser
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -68,15 +57,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -94,22 +80,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import ir.nava.player.data.LinkEntry
+import ir.nava.player.data.LinkPlaylist
 import ir.nava.player.data.LinkProbe
 import ir.nava.player.data.StreamPlaylist
-import ir.nava.player.playback.NavaRenderersFactory
 import ir.nava.player.playback.PlayerViewModel
 import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.theme.LocalNavaGradient
@@ -117,8 +93,9 @@ import ir.nava.player.ui.theme.LocalOnNavaGradient
 import ir.nava.player.ui.theme.NavaColors
 import ir.nava.player.ui.video.VideoPlayerActivity
 import ir.nava.player.ui.video.faDigits
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -130,14 +107,6 @@ private val linkFilters = listOf(
     LinkEntry.KIND_DASH to "DASH"
 )
 
-/** A video that is currently playing inside the browser (not in the full player). */
-private data class VideoRequest(
-    val url: String,
-    val title: String,
-    val mime: String?,
-    val kind: String
-)
-
 @Composable
 fun BrowserScreen(
     library: LibraryViewModel,
@@ -147,7 +116,7 @@ fun BrowserScreen(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val links by library.links.collectAsState()
-    val playerState by player.state.collectAsState()
+    val linkPlaylists by library.linkPlaylists.collectAsState()
 
     var input by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -157,7 +126,12 @@ fun BrowserScreen(
     var helpOpen by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
     var probeInfo by remember { mutableStateOf<LinkProbe.Result?>(null) }
-    var videoNow by remember { mutableStateOf<VideoRequest?>(null) }
+    var multiInput by remember { mutableStateOf("") }
+    var playlistName by remember { mutableStateOf("") }
+    var checkingLinks by remember { mutableStateOf(false) }
+    var multiError by remember { mutableStateOf<String?>(null) }
+    var expandedPlaylist by remember { mutableStateOf<String?>(null) }
+    var confirmDeletePlaylist by remember { mutableStateOf<String?>(null) }
 
     val trimmed = input.trim()
     val kind = remember(trimmed) {
@@ -170,60 +144,66 @@ fun BrowserScreen(
 
     val scope = rememberCoroutineScope()
 
-    fun openFull(url: String, title: String, entryKind: String, mime: String?) {
-        error = null
-        if (entryKind == LinkEntry.KIND_AUDIO) {
-            player.playUrl(url, title)
+    /**
+     * Plays a list of internet links back-to-back in the app's existing
+     * players: audio links go to the normal music player queue, video links
+     * open in the normal video player with its queue controls.
+     */
+    fun playEntries(entries: List<LinkEntry>, startUrl: String? = null) {
+        if (entries.isEmpty()) return
+        val start = entries.firstOrNull { it.url == startUrl } ?: entries.first()
+        val group = entries.filter { it.isAudio == start.isAudio }
+        if (group.isEmpty()) return
+        val index = group.indexOfFirst { it.url == start.url }.coerceAtLeast(0)
+        if (start.isAudio) {
+            player.playUrls(group, index)
             onOpenPlayer()
         } else {
-            context.startActivity(
-                VideoPlayerActivity.intentForUrl(
-                    context = context,
-                    url = url,
-                    title = title,
-                    mime = mime ?: mimeForKind(entryKind)
-                )
-            )
+            player.pause()
+            context.startActivity(VideoPlayerActivity.intentForUrls(context, group, index))
         }
     }
 
-    /** Sends the link to the right in-app player (audio bar or video dialog). */
-    fun startPlayback(
-        url: String,
-        title: String,
-        entryKind: String,
-        mime: String?,
-        size: Long?,
-        openFullPlayer: Boolean = false
-    ) {
-        library.addLink(
-            LinkEntry(
-                url = url,
-                title = title.ifBlank { LinkEntry.titleFor(url) },
-                kind = entryKind,
-                mime = mime,
-                sizeBytes = size
-            )
-        )
-        if (openFullPlayer) {
-            openFull(url, title, entryKind, mime)
+    fun startPlayback(entry: LinkEntry) {
+        library.addLink(entry)
+        playEntries(listOf(entry))
+    }
+
+    fun addLinksFromText(rawText: String, savePlaylist: Boolean) {
+        val tokens = parseLinkTokens(rawText)
+        if (tokens.isEmpty()) {
+            multiError = "لینکی در متن پیدا نشد. هر لینک را در یک خط جدا بچسبان."
             return
         }
-        if (entryKind == LinkEntry.KIND_AUDIO) {
-            // Audio keeps playing in the background service while the user
-            // stays in the browser; a control card appears on this screen.
-            videoNow = null
-            player.playUrl(url, title)
-            toast("پخش صدا شروع شد")
-        } else {
-            // Video plays right inside the browser in a full-screen dialog.
-            player.pause()
-            videoNow = VideoRequest(
-                url = url,
-                title = title.ifBlank { LinkEntry.titleFor(url) },
-                mime = mime ?: mimeForKind(entryKind),
-                kind = entryKind
-            )
+        multiError = null
+        checkingLinks = true
+        scope.launch {
+            val (resolved, skipped) = resolveLinkEntries(tokens)
+            checkingLinks = false
+            if (resolved.isEmpty()) {
+                multiError = "هیچ لینک مستقیم صدا یا ویدیویی پیدا نشد. " +
+                    "صفحه‌های وب معمولی مثل یوتیوب پخش نمی‌شوند."
+                return@launch
+            }
+            resolved.forEach { library.addLink(it) }
+            if (savePlaylist) {
+                val name = playlistName.trim().ifBlank {
+                    "لیست لینک ${faDigits((linkPlaylists.size + 1).toString())}"
+                }
+                if (library.addLinkPlaylist(name, resolved)) {
+                    playlistName = ""
+                    multiInput = ""
+                    toast("«$name» ذخیره شد")
+                } else {
+                    multiError = "ذخیرهٔ لیست انجام نشد."
+                }
+            } else {
+                multiInput = ""
+                playEntries(resolved)
+            }
+            if (skipped > 0) {
+                toast("${faDigits(skipped.toString())} لینک نامعتبر یا صفحهٔ وب نادیده گرفته شد")
+            }
         }
     }
 
@@ -232,7 +212,7 @@ fun BrowserScreen(
      * and title, then plays it in-app. Web pages (HTML) are reported clearly
      * instead of opening a black player.
      */
-    fun play(rawUrl: String, titleHint: String = "", openFullPlayer: Boolean = false) {
+    fun play(rawUrl: String, titleHint: String = "") {
         val url = LinkEntry.withScheme(rawUrl)
         if (!url.startsWith("http://") && !url.startsWith("https://")) {
             error = "لینک باید با http یا https شروع شود."
@@ -261,13 +241,14 @@ fun BrowserScreen(
                 // Server did not answer the probe (hotlink guard, timeout...).
                 // If the address clearly ends in a media file, still try it.
                 if (LinkEntry.hasKnownExtension(target)) {
+                    val detected = LinkEntry.detectKind(target)
                     startPlayback(
-                        target,
-                        title,
-                        LinkEntry.detectKind(target),
-                        mimeForKind(LinkEntry.detectKind(target)),
-                        null,
-                        openFullPlayer
+                        LinkEntry(
+                            url = target,
+                            title = title.ifBlank { LinkEntry.titleFor(target) },
+                            kind = detected,
+                            mime = mimeForKind(detected)
+                        )
                     )
                 } else {
                     error = "به این آدرس وصل نشدیم؛ اینترنت و لینک را بررسی کن."
@@ -288,12 +269,13 @@ fun BrowserScreen(
             val finalTitle = probe.title?.takeIf { it.isNotBlank() } ?: title
             probeInfo = probe
             startPlayback(
-                probe.finalUrl,
-                finalTitle,
-                finalKind,
-                probe.mime,
-                probe.sizeBytes,
-                openFullPlayer
+                LinkEntry(
+                    url = probe.finalUrl,
+                    title = finalTitle.ifBlank { LinkEntry.titleFor(probe.finalUrl) },
+                    kind = finalKind,
+                    mime = probe.mime,
+                    sizeBytes = probe.sizeBytes
+                )
             )
         }
     }
@@ -345,8 +327,8 @@ fun BrowserScreen(
             kindOk && queryOk
         }
     }
-
-    val linkActive = playerState.mediaId?.startsWith("link:") == true
+    val filteredAudio = remember(filteredLinks) { filteredLinks.filter { it.isAudio } }
+    val filteredVideo = remember(filteredLinks) { filteredLinks.filter { !it.isAudio } }
 
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
@@ -361,7 +343,7 @@ fun BrowserScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "لینک مستقیم آهنگ یا فیلم را بچسبان؛ همان‌جا درون برنامه پخش می‌شود.",
+                    text = "لینک مستقیم آهنگ یا فیلم را بچسبان؛ در پلیر آهنگ و پلیر فیلم برنامه پخش می‌شود.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -597,18 +579,169 @@ fun BrowserScreen(
             }
         }
 
-        // ---------- in-browser audio bar ----------
-        if (linkActive) {
-            item {
-                InlineAudioCard(
-                    title = playerState.title.ifBlank { "پخش از لینک" },
-                    isPlaying = playerState.isPlaying,
-                    buffering = playerState.buffering,
-                    durationMs = playerState.durationMs,
-                    currentPosition = { player.currentPosition() },
-                    onToggle = { player.togglePlayPause() },
-                    onSeek = { player.seekTo(it) },
-                    onOpenPlayer = onOpenPlayer
+        // ---------- multi-link playlist builder ----------
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(16.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 4.dp, height = 18.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(NavaColors.Teal)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "لیست پخش از چند لینک",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "چند لینک صدا یا فیلم را (هر کدام در یک خط) بچسبان تا پشت سر هم در " +
+                        "پلیر آهنگ یا پلیر فیلم برنامه پخش شوند. این لیست‌ها فقط آدرس لینک‌ها را " +
+                        "نگه می‌دارند و برای پخش به اینترنت نیاز دارند.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = playlistName,
+                    onValueChange = { playlistName = it },
+                    placeholder = { Text("نام لیست (اختیاری)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = multiInput,
+                    onValueChange = {
+                        multiInput = it
+                        multiError = null
+                    },
+                    placeholder = {
+                        Text("https://example.com/song1.mp3\nhttps://example.com/song2.mp3")
+                    },
+                    minLines = 3,
+                    maxLines = 6,
+                    shape = RoundedCornerShape(14.dp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                val multiTokens = remember(multiInput) { parseLinkTokens(multiInput) }
+                if (multiTokens.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "${faDigits(multiTokens.size.toString())} لینک شناسایی شد",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                multiError?.let { message ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val enabled = multiTokens.isNotEmpty() && !checkingLinks
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                if (enabled) LocalNavaGradient.current
+                                else Brush.linearGradient(
+                                    listOf(
+                                        NavaColors.Teal.copy(alpha = 0.35f),
+                                        NavaColors.Blue.copy(alpha = 0.35f)
+                                    )
+                                )
+                            )
+                            .clickable(enabled = enabled) {
+                                addLinksFromText(multiInput, false)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (checkingLinks) {
+                                CircularProgressIndicator(
+                                    color = LocalOnNavaGradient.current,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = null,
+                                    tint = LocalOnNavaGradient.current
+                                )
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (checkingLinks) "بررسی لینک‌ها…" else "پخش پشت‌سرهم",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = LocalOnNavaGradient.current,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                            .clickable(enabled = enabled) {
+                                addLinksFromText(multiInput, true)
+                            }
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.BookmarkAdd,
+                                contentDescription = null,
+                                tint = if (enabled) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "ذخیره لیست",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (enabled) MaterialTheme.colorScheme.onSurface
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                SmallAction(
+                    icon = Icons.Filled.ContentPaste,
+                    label = "چسباندن چند لینک از کلیپ‌بورد",
+                    enabled = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val text = clipboard.getText()?.text.orEmpty().trim()
+                        if (text.isNotEmpty()) {
+                            multiInput = text
+                            multiError = null
+                        } else {
+                            toast("چیزی در کلیپ‌بورد نیست")
+                        }
+                    }
                 )
             }
         }
@@ -665,6 +798,50 @@ fun BrowserScreen(
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
                     )
                 }
+            }
+        }
+
+        if (linkPlaylists.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 4.dp, height = 18.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(NavaColors.Teal)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "لیست‌های لینک",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "${faDigits(linkPlaylists.size.toString())} لیست",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            items(linkPlaylists, key = { "playlist:${it.name}" }) { playlist ->
+                LinkPlaylistCard(
+                    playlist = playlist,
+                    expanded = expandedPlaylist == playlist.name,
+                    onToggleExpand = {
+                        expandedPlaylist = if (expandedPlaylist == playlist.name) null else playlist.name
+                    },
+                    onPlayEntry = { entry -> playEntries(playlist.entries, entry.url) },
+                    onPlayAudio = { playEntries(playlist.entries.filter { it.isAudio }) },
+                    onPlayVideo = { playEntries(playlist.entries.filter { !it.isAudio }) },
+                    onRemoveEntry = { entry ->
+                        library.removeLinkPlaylistEntry(playlist.name, entry.url)
+                    },
+                    onDelete = { confirmDeletePlaylist = playlist.name }
+                )
             }
         }
 
@@ -793,11 +970,36 @@ fun BrowserScreen(
             }
         }
 
+        if (links.isNotEmpty() && (filteredAudio.isNotEmpty() || filteredVideo.isNotEmpty())) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (filteredAudio.isNotEmpty()) {
+                        SmallAction(
+                            icon = Icons.Filled.MusicNote,
+                            label = "پخش ${faDigits(filteredAudio.size.toString())} آهنگ پشت‌سرهم در پلیر آهنگ",
+                            enabled = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { playEntries(filteredAudio) }
+                        )
+                    }
+                    if (filteredVideo.isNotEmpty()) {
+                        SmallAction(
+                            icon = Icons.Filled.Videocam,
+                            label = "پخش ${faDigits(filteredVideo.size.toString())} ویدیو پشت‌سرهم در پلیر فیلم",
+                            enabled = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { playEntries(filteredVideo) }
+                        )
+                    }
+                }
+            }
+        }
+
         items(filteredLinks, key = { it.url }) { entry ->
             LinkRow(
                 entry = entry,
-                onPlay = { play(entry.url, entry.title) },
-                onPlayFull = { openFull(entry.url, entry.title, entry.kind, entry.mime) },
+                onPlay = { playEntries(listOf(entry)) },
+                onPlayFromHere = { playEntries(filteredLinks, entry.url) },
                 onCopy = { copy(entry.url) },
                 onShare = { share(entry.url, entry.title) },
                 onOpenExternal = { openExternal(entry.url) },
@@ -806,13 +1008,27 @@ fun BrowserScreen(
         }
     }
 
-    videoNow?.let { request ->
-        InAppVideoDialog(
-            request = request,
-            onDismiss = { videoNow = null },
-            onOpenFull = {
-                openFull(request.url, request.title, request.kind, request.mime)
-                videoNow = null
+    confirmDeletePlaylist?.let { name ->
+        AlertDialog(
+            onDismissRequest = { confirmDeletePlaylist = null },
+            title = { Text("این لیست حذف شود؟") },
+            text = {
+                Text(
+                    text = "لیست «$name» حذف می‌شود. لینک‌های قبلی و فایل‌های گوشی دست‌نخورده می‌مانند.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    library.deleteLinkPlaylist(name)
+                    if (expandedPlaylist == name) expandedPlaylist = null
+                    confirmDeletePlaylist = null
+                }) {
+                    Text("حذف کن", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeletePlaylist = null }) { Text("انصراف") }
             }
         )
     }
@@ -842,36 +1058,35 @@ fun BrowserScreen(
     }
 }
 
-/** Compact audio transport card shown in the browser while a link plays. */
 @Composable
-private fun InlineAudioCard(
-    title: String,
-    isPlaying: Boolean,
-    buffering: Boolean,
-    durationMs: Long,
-    currentPosition: () -> Long,
-    onToggle: () -> Unit,
-    onSeek: (Long) -> Unit,
-    onOpenPlayer: () -> Unit
+private fun LinkPlaylistCard(
+    playlist: LinkPlaylist,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onPlayEntry: (LinkEntry) -> Unit,
+    onPlayAudio: () -> Unit,
+    onPlayVideo: () -> Unit,
+    onRemoveEntry: (LinkEntry) -> Unit,
+    onDelete: () -> Unit
 ) {
-    var position by remember { mutableLongStateOf(0L) }
-    var dragging by remember { mutableStateOf(false) }
-
-    LaunchedEffect(isPlaying) {
-        while (isActive) {
-            if (!dragging) position = currentPosition()
-            delay(500)
-        }
-    }
+    val audioCount = playlist.entries.count { it.isAudio }
+    val videoCount = playlist.entries.size - audioCount
+    var menu by remember { mutableStateOf(false) }
+    val chevron by animateFloatAsState(if (expanded) 180f else 0f, label = "playlistChevron")
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(MaterialTheme.colorScheme.surface)
-            .padding(14.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onToggleExpand() }
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Box(
                 modifier = Modifier
                     .size(44.dp)
@@ -880,7 +1095,7 @@ private fun InlineAudioCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Filled.GraphicEq,
+                    imageVector = Icons.Filled.QueueMusic,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary
                 )
@@ -888,349 +1103,169 @@ private fun InlineAudioCard(
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = title,
+                    text = playlist.name,
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (buffering) "در حال آماده‌سازی…" else "پخش از لینک در مرورگر",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = buildString {
+                        append("${faDigits(playlist.entries.size.toString())} لینک")
+                        if (audioCount > 0) append(" · ${faDigits(audioCount.toString())} صدا")
+                        if (videoCount > 0) append(" · ${faDigits(videoCount.toString())} ویدیو")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(onClick = onToggle) {
-                if (buffering && !isPlaying) {
-                    CircularProgressIndicator(
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(22.dp)
-                    )
-                } else {
+            Box {
+                IconButton(onClick = { menu = true }) {
                     Icon(
-                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (isPlaying) "توقف" else "پخش",
-                        tint = MaterialTheme.colorScheme.primary
+                        imageVector = Icons.Filled.MoreVert,
+                        contentDescription = "گزینه‌های لیست",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("حذف لیست", color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        onClick = {
+                            menu = false
+                            onDelete()
+                        }
                     )
                 }
             }
-            IconButton(onClick = onOpenPlayer) {
-                Icon(
-                    imageVector = Icons.Filled.Fullscreen,
-                    contentDescription = "باز کردن در پلیر کامل",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        Slider(
-            value = position.toFloat().coerceAtMost((if (durationMs > 0) durationMs else 1L).toFloat()),
-            onValueChange = {
-                dragging = true
-                position = it.toLong()
-            },
-            onValueChangeFinished = {
-                dragging = false
-                onSeek(position)
-            },
-            valueRange = 0f..(if (durationMs > 0) durationMs.toFloat() else 1f),
-            modifier = Modifier.fillMaxWidth()
-        )
-        Row(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = formatTime(position),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = if (durationMs > 0) formatTime(durationMs) else "--:--",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            Icon(
+                imageVector = Icons.Filled.ExpandMore,
+                contentDescription = if (expanded) "بستن لیست" else "باز کردن لیست",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.rotate(chevron)
             )
         }
-    }
-}
 
-/** Full-screen in-browser video player with simple touch controls. */
-@Composable
-private fun InAppVideoDialog(
-    request: VideoRequest,
-    onDismiss: () -> Unit,
-    onOpenFull: () -> Unit
-) {
-    val context = LocalContext.current
-    val exo = remember(request.url) {
-        ExoPlayer.Builder(context)
-            .setRenderersFactory(NavaRenderersFactory(context))
-            .build()
-    }
-    var error by remember { mutableStateOf<String?>(null) }
-    var isPlaying by remember { mutableStateOf(false) }
-    var buffering by remember { mutableStateOf(true) }
-    var ended by remember { mutableStateOf(false) }
-    var muted by remember { mutableStateOf(false) }
-    var duration by remember { mutableLongStateOf(0L) }
-    var position by remember { mutableLongStateOf(0L) }
-    var dragging by remember { mutableStateOf(false) }
-    var controls by remember { mutableStateOf(true) }
-
-    DisposableEffect(exo) {
-        val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                buffering = playbackState == Player.STATE_BUFFERING
-                ended = playbackState == Player.STATE_ENDED
-            }
-
-            override fun onIsPlayingChanged(playing: Boolean) {
-                isPlaying = playing
-            }
-
-            override fun onPlayerError(playbackError: PlaybackException) {
-                buffering = false
-                ended = false
-                error = "پخش این لینک در مرورگر ممکن نشد. " +
-                    "اتصال اینترنت و معتبر بودن لینک را بررسی کن."
-            }
-        }
-        exo.addListener(listener)
-        val builder = MediaItem.Builder()
-            .setUri(request.url)
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(request.title).build())
-        val mime = request.mime ?: mimeForKind(request.kind)
-        if (!mime.isNullOrBlank()) builder.setMimeType(mime)
-        exo.setMediaItem(builder.build())
-        exo.prepare()
-        exo.playWhenReady = true
-        onDispose {
-            exo.removeListener(listener)
-            exo.release()
-        }
-    }
-
-    LaunchedEffect(exo) {
-        while (isActive) {
-            if (exo.duration > 0L) duration = exo.duration
-            if (!dragging) position = exo.currentPosition.coerceAtLeast(0L)
-            delay(400)
-        }
-    }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
-    ) {
-        Box(
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black)
-                .navigationBarsPadding()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { controls = !controls }
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            AndroidView(
-                factory = { ctx ->
-                    (LayoutInflater.from(ctx).inflate(R.layout.view_video_player, null) as PlayerView).apply {
-                        player = exo
-                        keepScreenOn = true
-                    }
-                },
-                update = { view -> view.player = exo },
-                modifier = Modifier.fillMaxSize()
-            )
-
-            if (buffering && error == null && !ended) {
-                CircularProgressIndicator(
-                    color = Color.White,
-                    modifier = Modifier.align(Alignment.Center)
-                )
-            }
-
-            if (ended && error == null) {
-                Column(
-                    modifier = Modifier.align(Alignment.Center),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    IconButton(onClick = {
-                        ended = false
-                        exo.seekTo(0L)
-                        exo.play()
-                    }) {
-                        Icon(
-                            imageVector = Icons.Filled.Replay,
-                            contentDescription = "پخش دوباره",
-                            tint = Color.White,
-                            modifier = Modifier.size(40.dp)
-                        )
-                    }
-                    Text(
-                        text = "پایان ویدیو — برای پخش دوباره بزن",
-                        color = Color.White,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
-
-            error?.let { message ->
-                Column(
+            if (audioCount > 0) {
+                Box(
                     modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .weight(1f)
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(LocalNavaGradient.current)
+                        .clickable { onPlayAudio() },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Info,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(32.dp)
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = message,
-                        color = Color.White,
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        TextButton(onClick = {
-                            error = null
-                            exo.prepare()
-                            exo.play()
-                        }) {
-                            Text("تلاش دوباره", color = Color.White)
-                        }
-                        TextButton(onClick = onOpenFull) {
-                            Text("باز کردن در پلیر کامل", color = Color.White)
-                        }
-                    }
-                }
-            }
-
-            if (controls) {
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Black.copy(alpha = 0.7f), Color.Transparent)
-                            )
-                        )
-                        .padding(horizontal = 6.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, contentDescription = "بستن", tint = Color.White)
-                    }
-                    Text(
-                        text = request.title,
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = onOpenFull) {
-                        Icon(
-                            imageVector = Icons.Filled.Fullscreen,
-                            contentDescription = "باز کردن در پلیر کامل",
-                            tint = Color.White
-                        )
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f))
-                            )
-                        )
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                ) {
-                    Slider(
-                        value = position.toFloat().coerceAtMost(
-                            (if (duration > 0L) duration else 1L).toFloat()
-                        ),
-                        onValueChange = {
-                            dragging = true
-                            position = it.toLong()
-                        },
-                        onValueChangeFinished = {
-                            dragging = false
-                            exo.seekTo(position)
-                        },
-                        valueRange = 0f..(if (duration > 0L) duration.toFloat() else 1f),
-                        modifier = Modifier.fillMaxWidth()
-                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = {
-                            exo.seekTo((exo.currentPosition - 10_000L).coerceAtLeast(0L))
-                        }) {
-                            Icon(
-                                imageVector = Icons.Filled.Replay10,
-                                contentDescription = "۱۰ ثانیه عقب",
-                                tint = Color.White
+                        Icon(
+                            imageVector = Icons.Filled.MusicNote,
+                            contentDescription = null,
+                            tint = LocalOnNavaGradient.current,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (videoCount == 0) "پخش پشت‌سرهم"
+                            else "پخش ${faDigits(audioCount.toString())} آهنگ",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = LocalOnNavaGradient.current,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+            if (videoCount > 0) {
+                val videoTint = if (audioCount > 0) MaterialTheme.colorScheme.onSurface
+                else LocalOnNavaGradient.current
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(
+                            if (audioCount > 0) MaterialTheme.colorScheme.surfaceContainerHighest
+                            else LocalNavaGradient.current
+                        )
+                        .clickable { onPlayVideo() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.Videocam,
+                            contentDescription = null,
+                            tint = videoTint,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (audioCount == 0) "پخش پشت‌سرهم"
+                            else "پخش ${faDigits(videoCount.toString())} ویدیو",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = videoTint,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            Column(modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 10.dp)) {
+                playlist.entries.forEach { entry ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onPlayEntry(entry) }
+                            .padding(horizontal = 6.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (entry.isAudio) Icons.Filled.MusicNote
+                            else Icons.Filled.Videocam,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = entry.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = entry.url,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        IconButton(onClick = {
-                            if (exo.isPlaying) {
-                                exo.pause()
-                            } else {
-                                if (ended) {
-                                    ended = false
-                                    exo.seekTo(0L)
-                                }
-                                exo.play()
-                            }
-                        }) {
+                        IconButton(onClick = { onRemoveEntry(entry) }) {
                             Icon(
-                                imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = if (isPlaying) "توقف" else "پخش",
-                                tint = Color.White,
-                                modifier = Modifier.size(30.dp)
-                            )
-                        }
-                        IconButton(onClick = {
-                            val limit = if (duration > 0L) duration else Long.MAX_VALUE
-                            exo.seekTo((exo.currentPosition + 10_000L).coerceAtMost(limit))
-                        }) {
-                            Icon(
-                                imageVector = Icons.Filled.Forward10,
-                                contentDescription = "۱۰ ثانیه جلو",
-                                tint = Color.White
-                            )
-                        }
-                        Text(
-                            text = formatTime(position),
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                        Text(
-                            text = " / ",
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                        Text(
-                            text = if (duration > 0L) formatTime(duration) else "--:--",
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                        Spacer(Modifier.weight(1f))
-                        IconButton(onClick = {
-                            muted = !muted
-                            exo.volume = if (muted) 0f else 1f
-                        }) {
-                            Icon(
-                                imageVector = if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                                contentDescription = if (muted) "روشن کردن صدا" else "بی‌صدا",
-                                tint = Color.White
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "حذف از لیست",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -1244,7 +1279,7 @@ private fun InAppVideoDialog(
 private fun LinkRow(
     entry: LinkEntry,
     onPlay: () -> Unit,
-    onPlayFull: () -> Unit,
+    onPlayFromHere: () -> Unit,
     onCopy: () -> Unit,
     onShare: () -> Unit,
     onOpenExternal: () -> Unit,
@@ -1307,7 +1342,9 @@ private fun LinkRow(
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(
-                    text = { Text("پخش در مرورگر") },
+                    text = {
+                        Text(if (entry.isAudio) "پخش در پلیر آهنگ" else "پخش در پلیر فیلم")
+                    },
                     leadingIcon = { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
                     onClick = {
                         menu = false
@@ -1315,13 +1352,11 @@ private fun LinkRow(
                     }
                 )
                 DropdownMenuItem(
-                    text = {
-                        Text(if (entry.isAudio) "پخش در پلیر کامل" else "باز کردن در پلیر ویدیو")
-                    },
-                    leadingIcon = { Icon(Icons.Filled.Fullscreen, contentDescription = null) },
+                    text = { Text("پخش پشت‌سرهم از این لینک") },
+                    leadingIcon = { Icon(Icons.Filled.QueueMusic, contentDescription = null) },
                     onClick = {
                         menu = false
-                        onPlayFull()
+                        onPlayFromHere()
                     }
                 )
                 DropdownMenuItem(
@@ -1425,6 +1460,57 @@ private fun SmallAction(
     }
 }
 
+private val linkTokenRegex = Regex("https?://[^\\s,;\"'<>]+", RegexOption.IGNORE_CASE)
+
+/** Pulls every http(s) link out of pasted text, keeping their order and dropping repeats. */
+private fun parseLinkTokens(rawText: String): List<String> =
+    linkTokenRegex.findAll(rawText)
+        .map { it.value.trimEnd('.', ')', ']', '،', '؛') }
+        .filter { it.length > 8 }
+        .distinct()
+        .toList()
+
+/**
+ * Checks every pasted link at once and returns the playable media links plus
+ * how many links were web pages or unreachable. Nothing is stored or sent
+ * anywhere except the address the user pasted itself.
+ */
+private suspend fun resolveLinkEntries(tokens: List<String>): Pair<List<LinkEntry>, Int> {
+    if (tokens.isEmpty()) return emptyList<LinkEntry>() to 0
+    val results = coroutineScope {
+        tokens.map { token -> async { resolveOneLink(token) } }.awaitAll()
+    }
+    val resolved = results.filterNotNull()
+    return resolved to (tokens.size - resolved.size)
+}
+
+private suspend fun resolveOneLink(rawUrl: String): LinkEntry? {
+    var target = LinkEntry.withScheme(rawUrl)
+    var title = LinkEntry.titleFor(target)
+    if (StreamPlaylist.isPlaylistFile(target)) {
+        val resolved = StreamPlaylist.resolve(target) ?: return null
+        target = resolved
+        title = LinkEntry.titleFor(resolved).ifBlank { title }
+    }
+    val probe = LinkProbe.probe(target)
+    if (probe == null) {
+        if (!LinkEntry.hasKnownExtension(target)) return null
+        val kind = LinkEntry.detectKind(target)
+        return LinkEntry(url = target, title = title, kind = kind, mime = mimeForKind(kind))
+    }
+    if (probe.kind == LinkProbe.KIND_HTML) return null
+    if (probe.kind == LinkProbe.KIND_ERROR && !LinkEntry.hasKnownExtension(target)) return null
+    val kind = if (probe.kind == LinkProbe.KIND_ERROR) LinkEntry.detectKind(target) else probe.kind
+    val finalTitle = probe.title?.takeIf { it.isNotBlank() } ?: title
+    return LinkEntry(
+        url = probe.finalUrl,
+        title = finalTitle.ifBlank { LinkEntry.titleFor(probe.finalUrl) },
+        kind = kind,
+        mime = probe.mime ?: mimeForKind(kind),
+        sizeBytes = probe.sizeBytes
+    )
+}
+
 private fun kindLabel(kind: String): String = when (kind) {
     LinkEntry.KIND_AUDIO -> "فایل صوتی"
     LinkEntry.KIND_HLS -> "پخش زنده/چندتکه HLS"
@@ -1447,11 +1533,4 @@ private fun formatSize(bytes: Long?): String? {
     } else {
         faDigits(String.format(Locale.US, "%.0f", bytes / 1024.0)) + " کیلوبایت"
     }
-}
-
-private fun formatTime(ms: Long): String {
-    val total = (ms / 1000L).coerceAtLeast(0L)
-    val minutes = total / 60L
-    val seconds = total % 60L
-    return faDigits(String.format(Locale.US, "%d:%02d", minutes, seconds))
 }

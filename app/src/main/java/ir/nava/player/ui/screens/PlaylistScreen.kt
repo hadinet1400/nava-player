@@ -47,6 +47,7 @@ fun PlaylistScreen(
 ) {
     val playlists by library.playlists.collectAsState()
     val favorites by library.favorites.collectAsState()
+    val playerState by player.state.collectAsState()
     val playlist = remember(playlists, name) { playlists.firstOrNull { it.name == name } }
     val tracks = remember(playlist, library) {
         playlist?.let { library.playlistTracks(it) } ?: emptyList()
@@ -149,6 +150,8 @@ fun PlaylistScreen(
                     TrackRow(
                         track = track,
                         isFavorite = favorites.contains(track.id),
+                        isCurrent = playerState.mediaId == track.id.toString(),
+                        isPlaying = playerState.isPlaying,
                         onClick = {
                             player.playTracks(tracks, index)
                             onOpenPlayer()

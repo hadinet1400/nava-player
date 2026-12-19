@@ -57,6 +57,12 @@ enum class SortOrder(val label: String) {
     DURATION("مدت زمان")
 }
 
+/** A saved list of internet links played back-to-back in the built-in players. */
+data class LinkPlaylist(
+    val name: String,
+    val entries: List<LinkEntry>
+)
+
 /** A direct media link the user typed in the built-in browser. */
 data class LinkEntry(
     val url: String,
