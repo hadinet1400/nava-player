@@ -5,6 +5,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
+import ir.nava.player.R
 import ir.nava.player.data.OnlineSubtitles
 import ir.nava.player.ai.AiTranslator
 import android.app.PictureInPictureParams

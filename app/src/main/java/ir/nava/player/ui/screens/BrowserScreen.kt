@@ -3,6 +3,7 @@ package ir.nava.player.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.view.LayoutInflater
+import ir.nava.player.R
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
